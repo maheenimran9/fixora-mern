@@ -37,16 +37,15 @@ export const ForgotPassword = ({ onNavigate }) => {
 
   return (
     <AuthLayout
-      sectionLabel="Password Recovery"
-      heading="Reset your Sahulat password"
-      subheading="Enter the email address associated with your account and we will send you a single-use password reset link."
-      maxWidthClass="max-w-md"
+      heading="Reset password"
+      subheading="Enter your email to receive a reset link."
+      maxWidth="max-w-md"
       onNavigate={onNavigate}
     >
       {error && (
         <div
           role="alert"
-          className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-start gap-2.5"
+          className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-start gap-2.5"
         >
           <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{error}</span>
@@ -57,14 +56,14 @@ export const ForgotPassword = ({ onNavigate }) => {
         <div
           role="status"
           id="forgot-password-status"
-          className="mb-4 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium flex items-start gap-2.5 leading-relaxed"
+          className="mb-5 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium flex items-start gap-2.5 leading-relaxed"
         >
-          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-800 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{statusMessage}</span>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         <AuthInput
           id="forgot-email"
           label="Registered Email Address"
@@ -81,20 +80,20 @@ export const ForgotPassword = ({ onNavigate }) => {
           type="submit"
           id="btn-forgot-submit"
           disabled={isSubmitting}
-          className="primary-action w-full bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-semibold py-3 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
+          className="primary-action w-full bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white font-bold py-3.5 px-6 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
         >
           <span>{isSubmitting ? 'Sending reset link...' : 'Send Reset Link'}</span>
           <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </form>
 
-      <div className="mt-6 pt-5 border-t border-stone-200 text-center">
+      <div className="mt-7 pt-5 border-t border-stone-200/80 text-center">
         <button
           type="button"
           onClick={() => onNavigate('/login')}
           className="text-sm font-bold text-stone-900 hover:text-emerald-800 underline underline-offset-4 cursor-pointer"
         >
-          Back to Login
+          Back to Sign In
         </button>
       </div>
     </AuthLayout>

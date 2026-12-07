@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authService, refreshSession, clearAccessToken } from '../services/authService';
-import { connectSocket, disconnectSocket } from '../socket/socketClient';
+import { disconnectRealtimeSocket } from '../services/socketClient';
 
 const AuthContext = createContext(null);
 
@@ -33,75 +33,65 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
-  const syncSocketSession = useCallback(
-    (authenticatedUser) => {
-      if (!authenticatedUser) {
-        disconnectSocket();
-        return;
-      }
-      connectSocket({
-        onSessionRevoked: () => {
-          clearAccessToken();
-          disconnectSocket();
-          setUser(null);
-        },
-        onProviderStatusUpdated: (payload) => {
-          if (payload?.user) {
-            setUser(payload.user);
-          } else {
-            reloadUser().catch(() => {});
-          }
-        }
-      });
-    },
-    [reloadUser]
-  );
-
   useEffect(() => {
     let active = true;
     (async () => {
       const restoredUser = await refreshSession();
       if (active) {
         setUser(restoredUser);
-        syncSocketSession(restoredUser);
         setIsLoading(false);
       }
     })();
     return () => {
       active = false;
-      disconnectSocket();
     };
-  }, [syncSocketSession]);
+  }, []);
 
-  const login = useCallback(
-    async (credentials) => {
-      const data = await authService.login(credentials);
+  const login = useCallback(async (credentials) => {
+    const data = await authService.login(credentials);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const bootstrapAdmin = useCallback(async (payload) => {
+    const data = await authService.bootstrapAdmin(payload);
+    if (data?.user && data?.accessToken) {
       setUser(data.user);
-      syncSocketSession(data.user);
-      return data.user;
-    },
-    [syncSocketSession]
-  );
+    }
+    return data;
+  }, []);
+
+  const registerAdminWithInvite = useCallback(async (payload) => {
+    const data = await authService.registerAdminWithInvite(payload);
+    if (data?.user && data?.accessToken) {
+      setUser(data.user);
+    }
+    return data;
+  }, []);
 
   const registerCustomer = useCallback(async (payload) => {
-    return authService.registerCustomer(payload);
+    const data = await authService.registerCustomer(payload);
+    if (data?.user && data?.accessToken) {
+      setUser(data.user);
+    }
+    return data;
   }, []);
 
   const registerProvider = useCallback(async (payload) => {
-    return authService.registerProvider(payload);
+    const data = await authService.registerProvider(payload);
+    if (data?.user && data?.accessToken) {
+      setUser(data.user);
+    }
+    return data;
   }, []);
 
-  const verifyEmail = useCallback(
-    async (payload) => {
-      const data = await authService.verifyEmail(payload);
-      if (data?.user) {
-        setUser(data.user);
-        syncSocketSession(data.user);
-      }
-      return data;
-    },
-    [syncSocketSession]
-  );
+  const verifyEmail = useCallback(async (payload) => {
+    const data = await authService.verifyEmail(payload);
+    if (data?.user) {
+      setUser(data.user);
+    }
+    return data;
+  }, []);
 
   const resendVerification = useCallback(async (payload) => {
     return authService.resendVerification(payload);
@@ -111,17 +101,20 @@ export function AuthProvider({ children }) {
     try {
       await authService.logout();
     } finally {
+      disconnectRealtimeSocket();
       clearAccessToken();
-      disconnectSocket();
       setUser(null);
     }
   }, []);
 
   const value = {
     user,
+    setUser,
     isAuthenticated: Boolean(user),
     isLoading,
     login,
+    bootstrapAdmin,
+    registerAdminWithInvite,
     registerCustomer,
     registerProvider,
     verifyEmail,

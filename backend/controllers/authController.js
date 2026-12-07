@@ -1,5 +1,19 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import bcrypt from 'bcryptjs';
 import { authService } from '../services/authService.js';
-import { emitToUser } from '../sockets/socketHandler.js';
+import { seedAdminAccount } from '../services/adminSeedService.js';
+import { UserModel } from '../models/User.js';
+import { ensureUploadOnDisk } from '../middleware/upload.js';
+
+function timingSafeInviteMatch(provided, expected) {
+  const cleanProvided = String(provided || '').trim();
+  const cleanExpected = String(expected || '').trim();
+  if (!cleanProvided || !cleanExpected) return false;
+  const a = crypto.createHash('sha256').update(cleanProvided).digest();
+  const b = crypto.createHash('sha256').update(cleanExpected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 const REFRESH_COOKIE_NAME = 'sahulat_refresh_token';
 
@@ -52,11 +66,23 @@ function verifyMutationCsrf(req) {
     if (host && parsedOrigin.host.toLowerCase() === host) {
       return true;
     }
-    const configuredFrontend = (process.env.FRONTEND_URL || process.env.CLIENT_URL || '').trim();
-    if (configuredFrontend) {
-      const allowedOrigin = new URL(configuredFrontend).origin.toLowerCase();
-      if (parsedOrigin.origin.toLowerCase() === allowedOrigin) {
-        return true;
+    const rawAllowed = [
+      process.env.FRONTEND_URL,
+      process.env.CLIENT_URL,
+      ...(process.env.CORS_ORIGINS ? String(process.env.CORS_ORIGINS).split(',') : [])
+    ]
+      .map((item) => String(item || '').trim())
+      .filter(Boolean);
+
+    for (const allowed of rawAllowed) {
+      if (allowed === '*') return true;
+      try {
+        const allowedOrigin = new URL(allowed).origin.toLowerCase();
+        if (parsedOrigin.origin.toLowerCase() === allowedOrigin) {
+          return true;
+        }
+      } catch {
+        // Ignore malformed origin entry
       }
     }
     return false;
@@ -74,15 +100,164 @@ function extractRequestOrigin(req) {
 }
 
 export const authController = {
+  async adminBootstrapStatus(_req, res, next) {
+    try {
+      const envConfigured = Boolean(
+        (process.env.SUPER_ADMIN_EMAIL || process.env.ADMIN_EMAIL || '').trim() &&
+          (process.env.SUPER_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || '')
+      );
+      const adminCount = await UserModel.countByRole('Admin');
+      const inviteSignupEnabled = Boolean((process.env.ADMIN_INVITE_CODE || '').trim());
+      return res.status(200).json({
+        success: true,
+        needsBootstrap: adminCount === 0 && !envConfigured,
+        adminProvisioned: adminCount > 0,
+        inviteSignupEnabled
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  async adminBootstrap(req, res, next) {
+    try {
+      const envConfigured = Boolean(
+        (process.env.SUPER_ADMIN_EMAIL || process.env.ADMIN_EMAIL || '').trim() &&
+          (process.env.SUPER_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || '')
+      );
+      if (envConfigured) {
+        return res.status(403).json({
+          success: false,
+          message: 'Super Admin is already managed via environment configuration.'
+        });
+      }
+      const existingAdmins = await UserModel.countByRole('Admin');
+      if (existingAdmins > 0) {
+        return res.status(403).json({
+          success: false,
+          message: 'Private Super Admin account is already provisioned. Public Admin sign-up is disabled.'
+        });
+      }
+      const result = await seedAdminAccount({
+        name: req.body?.name,
+        email: req.body?.email,
+        password: req.body?.password
+      });
+      if (!result.created) {
+        return res.status(409).json({
+          success: false,
+          message: result.reason || 'Admin account already exists.'
+        });
+      }
+      const session = await authService.login({
+        email: req.body?.email,
+        password: req.body?.password,
+        rememberMe: true
+      });
+      setRefreshCookie(req, res, session.refreshToken, session.refreshMaxAgeMs);
+      return res.status(201).json({
+        success: true,
+        message: `Super Admin "${session.user.name}" initialized and signed in.`,
+        accessToken: session.accessToken,
+        user: session.user
+      });
+    } catch (err) {
+      err.statusCode = err.statusCode || 400;
+      return next(err);
+    }
+  },
+
+  async registerAdminWithInvite(req, res, next) {
+    try {
+      const configuredInvite = (process.env.ADMIN_INVITE_CODE || '').trim();
+      if (!configuredInvite) {
+        return res.status(403).json({
+          success: false,
+          message: 'Admin invite-code registration is currently disabled on this server.'
+        });
+      }
+
+      const providedCode = req.body?.inviteCode;
+      if (!timingSafeInviteMatch(providedCode, configuredInvite)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Invalid admin invite code.'
+        });
+      }
+
+      const cleanName = String(req.body?.name || '').trim();
+      const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+      const rawPassword = String(req.body?.password || '');
+
+      if (cleanName.length < 2) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please enter a valid full name (at least 2 characters).'
+        });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please enter a valid email address.'
+        });
+      }
+      if (rawPassword.length < 8) {
+        return res.status(400).json({
+          success: false,
+          message: 'Password must be at least 8 characters long.'
+        });
+      }
+
+      const existing = await UserModel.findByEmail(cleanEmail);
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          message: 'An account with this email already exists.'
+        });
+      }
+
+      const hashedPassword = await bcrypt.hash(rawPassword, 10);
+      await UserModel.create({
+        name: cleanName,
+        email: cleanEmail,
+        phone: String(req.body?.phone || '').trim(),
+        password: hashedPassword,
+        role: 'Admin',
+        isEmailVerified: true
+      });
+
+      const session = await authService.login({
+        email: cleanEmail,
+        password: rawPassword,
+        rememberMe: true
+      });
+      setRefreshCookie(req, res, session.refreshToken, session.refreshMaxAgeMs);
+      return res.status(201).json({
+        success: true,
+        message: `Admin account "${session.user.name}" registered and signed in.`,
+        accessToken: session.accessToken,
+        user: session.user
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
   async registerCustomer(req, res, next) {
     try {
       const result = await authService.registerCustomer(req.body);
+      if (result.refreshToken && result.accessToken) {
+        setRefreshCookie(req, res, result.refreshToken, result.refreshMaxAgeMs);
+      }
       return res.status(201).json({
         success: true,
-        message: 'Verification code sent to your email. Please enter the 6-digit code to activate your account.',
+        message: result.requiresEmailVerification
+          ? 'Verification code sent to your email. Please check your inbox (and spam folder) and enter the 6-digit code to activate your account.'
+          : 'Welcome to Sahulat! Your account and Rs. 6,000 Sahulat Wallet welcome balance are ready.',
         requiresEmailVerification: result.requiresEmailVerification,
         email: result.email,
-        user: result.user
+        user: result.user,
+        ...(result.accessToken ? { accessToken: result.accessToken } : {})
       });
     } catch (err) {
       return next(err);
@@ -92,13 +267,18 @@ export const authController = {
   async registerProvider(req, res, next) {
     try {
       const result = await authService.registerProvider(req.body, req.files || []);
+      if (result.refreshToken && result.accessToken) {
+        setRefreshCookie(req, res, result.refreshToken, result.refreshMaxAgeMs);
+      }
       return res.status(201).json({
         success: true,
-        message:
-          'Verification code sent to your email. Verify your email to submit your provider application for Admin approval.',
+        message: result.requiresEmailVerification
+          ? 'Verification code sent to your email. Please check your inbox and verify your email to submit your provider application for Admin approval.'
+          : 'Application submitted! Your provider profile is now Pending Admin Approval.',
         requiresEmailVerification: result.requiresEmailVerification,
         email: result.email,
-        user: result.user
+        user: result.user,
+        ...(result.accessToken ? { accessToken: result.accessToken } : {})
       });
     } catch (err) {
       return next(err);
@@ -114,7 +294,7 @@ export const authController = {
         message:
           result.user.role === 'Provider'
             ? 'Email verified! Your Service Provider application is now Pending Admin Approval.'
-            : 'Email verified! Welcome to Sahulat.',
+            : 'Email verified! Welcome to Sahulat — your Rs. 6,000 Sahulat Wallet welcome credit is ready.',
         user: result.user,
         accessToken: result.accessToken
       });
@@ -168,12 +348,6 @@ export const authController = {
   async resetPassword(req, res, next) {
     try {
       const result = await authService.resetPassword(req.body);
-      if (result.userId) {
-        emitToUser(result.userId, 'session:revoked', {
-          reason: 'Password updated',
-          revokedAt: new Date().toISOString()
-        });
-      }
       clearRefreshCookie(req, res);
       return res.status(200).json({
         success: true,
@@ -215,13 +389,7 @@ export const authController = {
         });
       }
       const token = req.cookies?.[REFRESH_COOKIE_NAME];
-      const userId = await authService.logout(token);
-      if (userId) {
-        emitToUser(userId, 'session:revoked', {
-          reason: 'Logged out',
-          revokedAt: new Date().toISOString()
-        });
-      }
+      await authService.logout(token);
       clearRefreshCookie(req, res);
       return res.status(200).json({
         success: true,
@@ -251,69 +419,65 @@ export const authController = {
         success: true,
         user,
         approvalStatus: user.approvalStatus,
-        rejectionReason: user.rejectionReason
+        verificationStage: user.verificationStage,
+        rejectionReason: user.rejectionReason,
+        verificationHistory: user.verificationHistory || []
       });
     } catch (err) {
       return next(err);
     }
   },
 
-  async adminListProviders(req, res, next) {
+  async submitProviderVerification(req, res, next) {
     try {
-      const { providers, stats } = await authService.adminListProviders({
-        status: req.query?.status
+      const user = await authService.submitProviderVerification({
+        userId: req.user.id,
+        payload: req.body,
+        uploadedFiles: req.files || []
       });
       return res.status(200).json({
         success: true,
-        providers,
-        stats
+        message: 'Verification profile and documents submitted for Admin review.',
+        user
       });
     } catch (err) {
       return next(err);
     }
   },
 
-  async adminApproveProvider(req, res, next) {
+  async uploadAvatar(req, res, next) {
     try {
-      const updated = await authService.adminReviewProvider({
-        adminId: req.user.id,
-        providerId: req.params.id,
-        decision: 'Approved',
-        originHint: extractRequestOrigin(req)
-      });
-      emitToUser(updated.id, 'provider:status-updated', {
-        approvalStatus: 'Approved',
-        user: updated
+      if (!req.file) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please select a JPG, PNG, or WebP profile image (max 2 MB).'
+        });
+      }
+      const user = await authService.updateAvatar({
+        userId: req.user.id,
+        filename: req.file.filename
       });
       return res.status(200).json({
         success: true,
-        message: `${updated.name} has been approved and notified via email.`,
-        provider: updated
+        message: 'Profile picture updated.',
+        user
       });
     } catch (err) {
       return next(err);
     }
   },
 
-  async adminRejectProvider(req, res, next) {
+  async streamAvatar(req, res, next) {
     try {
-      const updated = await authService.adminReviewProvider({
-        adminId: req.user.id,
-        providerId: req.params.id,
-        decision: 'Rejected',
-        reason: req.body?.reason,
-        originHint: extractRequestOrigin(req)
-      });
-      emitToUser(updated.id, 'provider:status-updated', {
-        approvalStatus: 'Rejected',
-        rejectionReason: updated.rejectionReason,
-        user: updated
-      });
-      return res.status(200).json({
-        success: true,
-        message: `Application for ${updated.name} was rejected and the applicant has been notified.`,
-        provider: updated
-      });
+      const filePath = await ensureUploadOnDisk('avatars', req.params.filename);
+      if (!filePath) {
+        return res.status(404).json({
+          success: false,
+          message: 'Profile picture not found.'
+        });
+      }
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.sendFile(filePath);
     } catch (err) {
       return next(err);
     }

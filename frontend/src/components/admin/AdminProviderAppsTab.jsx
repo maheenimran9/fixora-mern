@@ -432,12 +432,24 @@ export const AdminProviderAppsTab = ({ onDataChanged }) => {
                     {selectedProvider.documentReference || 'N/A'}
                   </strong>
                 </div>
+                <div>
+                  <span className="text-stone-500">Experience:</span>{' '}
+                  <strong className="text-stone-900 tabular-nums">
+                    {selectedProvider.yearsExperience ? `${selectedProvider.yearsExperience} yr(s)` : 'Not specified'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-stone-500">Verification Stage:</span>{' '}
+                  <strong className="text-[#185c37]">
+                    {selectedProvider.verificationStage || selectedProvider.approvalStatus}
+                  </strong>
+                </div>
               </div>
 
               <div>
                 <div className="font-bold text-stone-800 mb-1">Provider Bio &amp; Skills</div>
                 <p className="text-stone-600 leading-relaxed">
-                  {selectedProvider.shortDescription || 'No bio provided.'}
+                  {selectedProvider.shortDescription || selectedProvider.bio || 'No bio provided.'}
                 </p>
               </div>
 
@@ -449,7 +461,7 @@ export const AdminProviderAppsTab = ({ onDataChanged }) => {
 
               <div>
                 <div className="font-bold text-stone-800 mb-2 flex items-center gap-1.5">
-                  <FileBadge2 className="w-4 h-4 text-emerald-800" aria-hidden="true" />
+                  <FileBadge2 className="w-4 h-4 text-[#185c37]" aria-hidden="true" />
                   <span>Uploaded Verification Documents (Protected Admin Stream)</span>
                 </div>
                 {!selectedProvider.verificationDocuments ||
@@ -462,10 +474,10 @@ export const AdminProviderAppsTab = ({ onDataChanged }) => {
                     {selectedProvider.verificationDocuments.map((doc) => (
                       <div
                         key={doc.filename}
-                        className="flex items-center justify-between gap-3 p-3 rounded-lg border border-stone-200 bg-[#faf9f6]"
+                        className="flex items-center justify-between gap-3 p-3 rounded-lg border border-stone-200 bg-[#f4f6f5]"
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <FileText className="w-4 h-4 text-emerald-800 shrink-0" />
+                          <FileText className="w-4 h-4 text-[#185c37] shrink-0" />
                           <div className="min-w-0">
                             <div className="font-semibold text-stone-900 truncate">
                               {doc.originalName}
@@ -479,7 +491,7 @@ export const AdminProviderAppsTab = ({ onDataChanged }) => {
                           type="button"
                           disabled={isLoadingDoc}
                           onClick={() => handleOpenDocument(selectedProvider.id, doc)}
-                          className="px-3 py-1.5 rounded-md bg-stone-900 hover:bg-stone-800 text-white font-semibold cursor-pointer shrink-0"
+                          className="px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer shrink-0"
                         >
                           {isLoadingDoc ? 'Loading...' : 'View Securely'}
                         </button>
@@ -488,6 +500,38 @@ export const AdminProviderAppsTab = ({ onDataChanged }) => {
                   </div>
                 )}
               </div>
+
+              {Array.isArray(selectedProvider.verificationHistory) &&
+                selectedProvider.verificationHistory.length > 0 && (
+                  <div>
+                    <div className="font-bold text-stone-800 mb-2">
+                      Verification History (Append-Only Audit Trail)
+                    </div>
+                    <div className="space-y-2">
+                      {selectedProvider.verificationHistory.map((entry, idx) => (
+                        <div
+                          key={`${entry.stage || entry.status}-${idx}`}
+                          className="p-2.5 rounded-lg bg-[#f4f6f5] border border-[#e6eae8] flex items-start justify-between gap-3"
+                        >
+                          <div>
+                            <div className="font-bold text-slate-900">
+                              {entry.stage || entry.status}{' '}
+                              <span className="font-normal text-slate-500">
+                                · {entry.actorName || entry.changedBy || 'System'} ({entry.actorRole || entry.changedByRole || 'Role'})
+                              </span>
+                            </div>
+                            {entry.note && (
+                              <div className="text-slate-600 mt-0.5">{entry.note}</div>
+                            )}
+                          </div>
+                          <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
+                            {entry.timestamp ? new Date(entry.timestamp).toLocaleString() : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
             </div>
 
             <div className="px-6 py-4 border-t border-stone-200 flex items-center justify-end gap-2 bg-[#faf9f6]">

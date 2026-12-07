@@ -1,1109 +1,494 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
-  LayoutDashboard,
-  ClipboardList,
-  CalendarClock,
-  CheckCircle2,
-  Wallet,
-  Clock,
-  QrCode,
-  Bell,
-  Briefcase,
-  Settings,
-  MapPin,
-  XCircle,
-  ArrowRight,
-  Download,
-  ExternalLink,
-  CheckCheck,
-  History
+  LayoutDashboard, KanbanSquare, Wallet, CalendarClock, ShieldCheck, QrCode, Bell, Briefcase, Settings,
+  MapPin, Phone, Check, X, ArrowRight, Star, CheckCheck, Clock3, Banknote
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
-import { useSocket } from '../../hooks/useSocket';
+import { useLive } from '../../hooks/useLive';
 import { bookingService } from '../../services/bookingService';
 import { authService } from '../../services/authService';
-import { DashboardShell } from '../../components/dashboard/DashboardShell';
+import { Shell } from '../../ui/Shell';
+import {
+  Panel, PageHeader, StatRibbon, Btn, Pill, Empty, Modal, Field, Input, Textarea, Tabs, DataTable,
+  ToastProvider, useToast, RouteRail, Skeleton, money, fmtDate, fmtDateTime, timeAgo, cx
+} from '../../ui/primitives';
 import { AccountSettingsPanel } from '../../components/dashboard/AccountSettingsPanel';
 import { QrReceiptModal } from '../../components/qr/QrReceiptModal';
+import { ProviderVerificationPanel } from '../../components/provider/ProviderVerificationPanel';
 
-const NEXT_STAGE_MAP = {
-  Accepted: { nextStatus: 'On the way', label: 'Mark On the way' },
-  'On the way': { nextStatus: 'In Progress', label: 'Start Job' },
-  'In Progress': { nextStatus: 'Completed', label: 'Mark Completed' }
+const NEXT = {
+  Accepted: { to: 'On the way', label: 'Mark on the way' },
+  'On the way': { to: 'In Progress', label: 'Start job' },
+  'In Progress': { to: 'Completed', label: 'Mark completed' }
 };
-
-const STATUS_BADGE = {
-  Requested: 'bg-amber-50 text-amber-800 border-amber-200',
-  Accepted: 'bg-sky-50 text-sky-800 border-sky-200',
-  'On the way': 'bg-indigo-50 text-indigo-800 border-indigo-200',
-  'In Progress': 'bg-violet-50 text-violet-800 border-violet-200',
-  Completed: 'bg-[#EBF7F0] text-[#0B6E4F] border-[#CBEAD8]',
-  Rejected: 'bg-rose-50 text-rose-700 border-rose-200',
-  Cancelled: 'bg-slate-100 text-slate-700 border-slate-200'
-};
-
-const TAB_TITLES = {
-  overview: 'Overview',
-  requests: 'Job Requests',
-  active: 'Active Jobs',
-  completed: 'Completed Jobs',
-  earnings: 'Earnings',
-  availability: 'Availability',
-  receipts: 'QR Receipts',
-  notifications: 'Notifications',
-  profile: 'Business Profile',
-  settings: 'Settings'
-};
-
+const COLUMNS = ['Requested', 'Accepted', 'On the way', 'In Progress', 'Completed'];
 const ALL_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const STANDARD_SLOTS = ['08:00 AM - 10:00 AM', '10:00 AM - 12:00 PM', '01:00 PM - 03:00 PM', '03:00 PM - 05:00 PM', '05:00 PM - 07:00 PM'];
+const EMPTY_WALLET = { transactions: [], summary: { completedCount: 0, grossAmount: 0, platformFees: 0, providerEarnings: 0 } };
 
-export const ProviderDashboard = ({ onNavigate }) => {
+const stampsFrom = (b) => {
+  const out = {};
+  (b.statusHistory || []).forEach((h) => { out[h.status] = fmtDateTime(h.timestamp); });
+  return out;
+};
+
+function Dashboard({ onNavigate }) {
   const { user, logout, reloadUser } = useAuth();
-  const [activeTab, setActiveTab] = useState('overview');
-  const [searchQuery, setSearchQuery] = useState('');
+  const toast = useToast();
+  const [tab, setTab] = useState('overview');
+  const [query, setQuery] = useState('');
+  const [jobsView, setJobsView] = useState('board');
 
   const [bookings, setBookings] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [receipts, setReceipts] = useState([]);
-  const [walletData, setWalletData] = useState({
-    transactions: [],
-    summary: { completedCount: 0, grossAmount: 0, platformFees: 0, providerEarnings: 0 }
-  });
+  const [wallet, setWallet] = useState(EMPTY_WALLET);
 
-  const [expandedHistoryId, setExpandedHistoryId] = useState(null);
-  const [rejectingId, setRejectingId] = useState(null);
-  const [rejectReason, setRejectReason] = useState('');
   const [busyId, setBusyId] = useState(null);
-  const [feedback, setFeedback] = useState({ type: '', text: '' });
-  const [isLoading, setIsLoading] = useState(true);
+  const [detail, setDetail] = useState(null);
+  const [declineFor, setDeclineFor] = useState(null);
+  const [declineReason, setDeclineReason] = useState('');
+  const [qr, setQr] = useState({ isOpen: false, bookingId: null, initialData: null });
 
-  const [availForm, setAvailForm] = useState({
-    isAvailable: true,
-    workingHours: '09:00 AM - 07:00 PM',
-    availabilityDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-  });
+  const [avail, setAvail] = useState({ isAvailable: true, workingHours: '09:00 AM - 07:00 PM', availabilityDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], availabilitySlots: STANDARD_SLOTS });
   const [savingAvail, setSavingAvail] = useState(false);
 
-  const [qrModalState, setQrModalState] = useState({ isOpen: false, bookingId: null, initialData: null });
+  const seenRequested = useRef(null);
 
   useEffect(() => {
     if (!user) return;
-    setAvailForm({
+    setAvail({
       isAvailable: user.isAvailable !== false,
       workingHours: user.workingHours || '09:00 AM - 07:00 PM',
-      availabilityDays: Array.isArray(user.availabilityDays) && user.availabilityDays.length
-        ? user.availabilityDays
-        : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+      availabilityDays: Array.isArray(user.availabilityDays) && user.availabilityDays.length ? user.availabilityDays : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+      availabilitySlots: Array.isArray(user.availabilitySlots) && user.availabilitySlots.length ? user.availabilitySlots : STANDARD_SLOTS
     });
   }, [user]);
 
-  const loadWorkspace = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const [assigned, alerts, myWallet, myReceipts] = await Promise.all([
-        bookingService.listMyBookings(),
-        bookingService.listNotifications(),
-        bookingService.getMyWallet().catch(() => ({
-          transactions: [],
-          summary: { completedCount: 0, grossAmount: 0, platformFees: 0, providerEarnings: 0 }
-        })),
-        bookingService.listMyReceipts().catch(() => [])
-      ]);
-      setBookings(assigned);
-      setNotifications(alerts);
-      setWalletData(myWallet);
-      setReceipts(myReceipts);
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Failed to load provider workspace.' });
-    } finally {
-      setIsLoading(false);
+  const load = useCallback(async () => {
+    const [assigned, alerts, w, r] = await Promise.all([
+      bookingService.listMyBookings(),
+      bookingService.listNotifications(),
+      bookingService.getMyWallet().catch(() => EMPTY_WALLET),
+      bookingService.listMyReceipts().catch(() => [])
+    ]);
+    setBookings(assigned);
+    setNotifications(alerts);
+    setWallet(w);
+    setReceipts(r);
+    // tell the provider when a brand-new request shows up (polling or socket)
+    const ids = assigned.filter((b) => b.status === 'Requested').map((b) => b.id);
+    if (seenRequested.current) {
+      const fresh = ids.filter((id) => !seenRequested.current.has(id));
+      if (fresh.length) toast(fresh.length === 1 ? 'New job request just came in.' : `${fresh.length} new job requests just came in.`, 'info');
     }
-  }, []);
+    seenRequested.current = new Set(ids);
+  }, [toast]);
 
-  useEffect(() => {
-    loadWorkspace();
-  }, [loadWorkspace]);
+  const live = useLive(load, { interval: 6000 });
 
-  const handleBookingCreated = useCallback((newBooking) => {
-    setBookings((prev) =>
-      prev.some((b) => b.id === newBooking.id) ? prev : [newBooking, ...prev]
-    );
-    bookingService.listMyReceipts().then(setReceipts).catch(() => {});
-  }, []);
+  const requested = useMemo(() => bookings.filter((b) => b.status === 'Requested'), [bookings]);
+  const active = useMemo(() => bookings.filter((b) => ['Accepted', 'On the way', 'In Progress'].includes(b.status)), [bookings]);
+  const completed = useMemo(() => bookings.filter((b) => b.status === 'Completed'), [bookings]);
+  const unread = notifications.filter((n) => !n.isRead).length;
 
-  const handleBookingUpdated = useCallback((updated) => {
-    setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-    bookingService.listMyReceipts().then(setReceipts).catch(() => {});
-    bookingService.getMyWallet().then(setWalletData).catch(() => {});
-  }, []);
-
-  const handleNotificationNew = useCallback((alert) => {
-    setNotifications((prev) =>
-      prev.some((n) => n.id === alert.id) ? prev : [alert, ...prev]
-    );
-  }, []);
-
-  useSocket({
-    onBookingCreated: handleBookingCreated,
-    onBookingUpdated: handleBookingUpdated,
-    onNotificationNew: handleNotificationNew
-  });
-
-  const requestedJobs = useMemo(
-    () => bookings.filter((b) => b.status === 'Requested'),
-    [bookings]
-  );
-  const activeJobs = useMemo(
-    () => bookings.filter((b) => ['Accepted', 'On the way', 'In Progress'].includes(b.status)),
-    [bookings]
-  );
-  const completedJobs = useMemo(
-    () => bookings.filter((b) => b.status === 'Completed'),
-    [bookings]
-  );
-
-  const filterBySearch = useCallback(
-    (list) => {
-      const q = searchQuery.trim().toLowerCase();
-      if (!q) return list;
-      return list.filter((b) =>
-        `${b.trackingId} ${b.serviceTitle} ${b.customerName} ${b.address}`.toLowerCase().includes(q)
-      );
-    },
-    [searchQuery]
-  );
+  const q = query.trim().toLowerCase();
+  const matches = (b) => !q || `${b.trackingId} ${b.serviceTitle} ${b.customerName} ${b.address}`.toLowerCase().includes(q);
 
   if (!user) return null;
 
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
-
-  const handleLogout = async () => {
-    await logout();
-    onNavigate('/login');
+  const updated = (b) => {
+    if (b) setBookings((prev) => prev.map((x) => (x.id === b.id ? b : x)));
+    if (detail && b && detail.id === b.id) setDetail(b);
+    live.reload();
+    reloadUser().catch(() => {});
   };
 
-  const handleAccept = async (bookingId) => {
-    setBusyId(bookingId);
-    setFeedback({ type: '', text: '' });
+  const run = async (b, fn, okMsg) => {
+    if (busyId) return;
+    setBusyId(b.id);
     try {
-      const res = await bookingService.acceptBooking(bookingId);
-      handleBookingUpdated(res.booking);
-      setFeedback({ type: 'success', text: res.message });
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Could not accept booking.' });
+      const res = await fn();
+      updated(res.booking);
+      toast(res.message || okMsg);
+      return res;
+    } catch (e) {
+      toast(e.message || 'That did not go through. Try again.', 'error');
+      return null;
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleReject = async (bookingId) => {
-    if (rejectReason.trim().length < 4) {
-      setFeedback({ type: 'error', text: 'Please provide a brief reason for declining.' });
-      return;
-    }
-    setBusyId(bookingId);
-    setFeedback({ type: '', text: '' });
-    try {
-      const res = await bookingService.rejectBooking(bookingId, rejectReason.trim());
-      handleBookingUpdated(res.booking);
-      setRejectingId(null);
-      setRejectReason('');
-      setFeedback({ type: 'success', text: res.message });
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Could not decline booking.' });
-    } finally {
-      setBusyId(null);
-    }
+  const accept = (b) => run(b, () => bookingService.acceptBooking(b.id), 'Job accepted.');
+  const advance = (b) => run(b, () => bookingService.updateBookingStatus(b.id, NEXT[b.status].to), 'Status updated.');
+  const cancelJob = (b) => run(b, () => bookingService.cancelBooking(b.id, 'Cancelled by service provider'), 'Job cancelled.');
+  const decline = async () => {
+    if (declineReason.trim().length < 4) { toast('Add a short reason (4+ characters) so the customer knows why.', 'error'); return; }
+    const b = declineFor;
+    const res = await run(b, () => bookingService.rejectBooking(b.id, declineReason.trim()), 'Job declined.');
+    if (res) { setDeclineFor(null); setDeclineReason(''); }
   };
 
-  const handleAdvanceStatus = async (bookingId, nextStatus) => {
-    setBusyId(bookingId);
-    setFeedback({ type: '', text: '' });
-    try {
-      const res = await bookingService.updateBookingStatus(bookingId, nextStatus);
-      handleBookingUpdated(res.booking);
-      setFeedback({ type: 'success', text: res.message });
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Status update failed.' });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleCancel = async (bookingId) => {
-    setBusyId(bookingId);
-    setFeedback({ type: '', text: '' });
-    try {
-      const res = await bookingService.cancelBooking(
-        bookingId,
-        'Cancelled by service provider'
-      );
-      handleBookingUpdated(res.booking);
-      setFeedback({ type: 'success', text: res.message });
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Cancellation failed.' });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleSaveAvailability = async (e) => {
+  const saveAvailability = async (e) => {
     e.preventDefault();
     setSavingAvail(true);
-    setFeedback({ type: '', text: '' });
     try {
-      const res = await authService.updateProfile(availForm);
+      const res = await authService.updateProfile(avail);
       await reloadUser();
-      setFeedback({
-        type: 'success',
-        text: res.message || 'Provider availability preferences saved.'
-      });
+      toast(res.message || 'Availability saved.');
     } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Could not update availability.' });
+      toast(err.message || 'Could not save availability.', 'error');
     } finally {
       setSavingAvail(false);
     }
   };
 
-  const handleMarkNotifRead = async (id) => {
-    try {
-      await bookingService.markNotificationRead(id);
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-      );
-    } catch {
-      // Ignore transient error
-    }
+  const toggleIn = (key, value) => setAvail((a) => ({ ...a, [key]: a[key].includes(value) ? a[key].filter((x) => x !== value) : [...a[key], value] }));
+
+  const markRead = async (id) => {
+    try { await bookingService.markNotificationRead(id); setNotifications((p) => p.map((n) => (n.id === id ? { ...n, isRead: true } : n))); } catch { /* ignore */ }
   };
-
-  const handleMarkAllRead = async () => {
-    try {
-      await bookingService.markAllNotificationsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    } catch {
-      // Ignore transient error
-    }
+  const markAll = async () => {
+    try { await bookingService.markAllNotificationsRead(); setNotifications((p) => p.map((n) => ({ ...n, isRead: true }))); } catch { /* ignore */ }
   };
+  const openQr = (bookingId, initialData = null) => setQr({ isOpen: true, bookingId, initialData });
 
-  const openQrForBooking = (bookingId, initialData = null) => {
-    setQrModalState({ isOpen: true, bookingId, initialData });
-  };
-
-  const renderBookingCards = (list, emptyTitle, emptySubtitle) => {
-    const rows = filterBySearch(list);
-    if (isLoading) {
-      return (
-        <div className="py-10 text-center text-xs text-slate-500">
-          Loading assigned jobs...
-        </div>
-      );
-    }
-    if (rows.length === 0) {
-      return (
-        <div className="py-10 text-center rounded-xl bg-[#F6F7F9] border border-[#EAECEF] px-4">
-          <p className="text-sm font-bold text-slate-800">{emptyTitle}</p>
-          <p className="text-xs text-slate-500 mt-1">{emptySubtitle}</p>
-        </div>
-      );
-    }
-
+  /* ----------------------------- job card ----------------------------- */
+  const JobCard = ({ b, compact = false }) => {
+    const busy = busyId === b.id;
+    const next = NEXT[b.status];
     return (
-      <div className="space-y-4">
-        {rows.map((booking) => {
-          const stageAction = NEXT_STAGE_MAP[booking.status];
-          const isBusy = busyId === booking.id;
-          const canCancel = ['Accepted', 'On the way'].includes(booking.status);
-          const showHistory = expandedHistoryId === booking.id;
-
-          return (
-            <div
-              key={booking.id}
-              id={`provider-booking-${booking.trackingId}`}
-              className="p-4 sm:p-5 rounded-2xl bg-[#F6F7F9] border border-[#EAECEF] space-y-3"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-extrabold text-[#0B6E4F]">
-                      {booking.trackingId}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${
-                        STATUS_BADGE[booking.status] || 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {booking.status}
-                    </span>
-                  </div>
-                  <h3 className="text-sm font-bold text-slate-900 mt-1">
-                    {booking.serviceTitle}
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Customer: <strong className="text-slate-900">{booking.customerName}</strong>{' '}
-                    {booking.customerPhone ? `· ${booking.customerPhone}` : ''}
-                  </p>
-                </div>
-
-                <div className="text-right text-xs tabular-nums">
-                  <div className="font-bold text-slate-900">{booking.scheduledDate}</div>
-                  <div className="text-slate-500">{booking.scheduledTime}</div>
-                  <div className="font-bold text-[#0B6E4F] mt-0.5">
-                    PKR {Number(booking.estimatedPrice || 0).toLocaleString()}
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-xs text-slate-600 flex items-start gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{booking.address}</span>
-              </div>
-
-              {booking.description && (
-                <p className="text-xs text-slate-600 bg-white border border-[#EAECEF] rounded-xl p-3">
-                  {booking.description}
-                </p>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EAECEF]">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setExpandedHistoryId(showHistory ? null : booking.id)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-slate-950 cursor-pointer"
-                  >
-                    <History className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>
-                      {showHistory ? 'Hide Timeline' : `Timeline (${booking.statusHistory?.length || 0})`}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => openQrForBooking(booking.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EBF7F0] text-[#0B6E4F] text-xs font-bold cursor-pointer"
-                  >
-                    <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>QR Receipt</span>
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {booking.status === 'Requested' && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleAccept(booking.id)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0B6E4F] hover:bg-[#08553D] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Accept</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => {
-                          setRejectingId(rejectingId === booking.id ? null : booking.id);
-                          setRejectReason('');
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
-                      >
-                        <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Decline</span>
-                      </button>
-                    </>
-                  )}
-
-                  {stageAction && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleAdvanceStatus(booking.id, stageAction.nextStatus)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                    >
-                      <span>{stageAction.label}</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  )}
-
-                  {canCancel && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleCancel(booking.id)}
-                      className="px-3 py-1.5 rounded-xl border border-[#EAECEF] bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {rejectingId === booking.id && (
-                <div className="p-3 rounded-xl bg-white border border-[#EAECEF] space-y-2">
-                  <input
-                    type="text"
-                    value={rejectReason}
-                    onChange={(e) => setRejectReason(e.target.value)}
-                    placeholder="Brief reason for declining (required)"
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#EAECEF] text-xs"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleReject(booking.id)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-700 text-white text-xs font-bold cursor-pointer"
-                    >
-                      Confirm Decline
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRejectingId(null)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {showHistory && (
-                <div className="pt-2 space-y-2 border-t border-[#EAECEF]">
-                  {(booking.statusHistory || []).map((item, idx) => (
-                    <div
-                      key={`${item.status}-${idx}`}
-                      className="flex items-start justify-between gap-2 text-[11px] text-slate-600"
-                    >
-                      <div>
-                        <span className="font-bold text-slate-900">{item.status}</span>{' '}
-                        <span>({item.changedByRole})</span>
-                        {item.note && <span className="text-slate-500"> — {item.note}</span>}
-                      </div>
-                      <span className="text-slate-400 shrink-0 tabular-nums">
-                        {new Date(item.timestamp).toLocaleString()}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      <article className="rounded-xl border border-line bg-panel p-3.5 text-sm shadow-[0_1px_0_rgba(15,31,30,.04)]" id={`provider-booking-${b.trackingId}`}>
+        <div className="flex items-start justify-between gap-2">
+          <span className="font-mono text-[12px] font-semibold text-brand-700">{b.trackingId}</span>
+          <Pill status={b.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid'} />
+        </div>
+        <h3 className="mt-1.5 font-display text-[14px] font-semibold leading-snug">{b.serviceTitle}</h3>
+        <p className="mt-0.5 text-[13px] text-muted">{b.customerName}{b.customerPhone ? ` · ${b.customerPhone}` : ''}</p>
+        <div className="mt-2 flex items-center gap-1.5 text-[13px] text-ink"><Clock3 size={14} className="text-faint" />{fmtDate(b.scheduledDate, { day: 'numeric', month: 'short' })}, {b.scheduledTime}</div>
+        {!compact && <div className="mt-1 flex items-start gap-1.5 text-[13px] text-muted"><MapPin size={14} className="mt-0.5 shrink-0 text-faint" /><span className="line-clamp-2">{b.address}</span></div>}
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-line-soft pt-2.5">
+          <span className="whitespace-nowrap font-display text-[15px] font-semibold">{money(b.estimatedPrice)}</span>
+          <Btn size="sm" variant="quiet" onClick={() => setDetail(b)}>Details</Btn>
+        </div>
+        {(b.status === 'Requested' || next) && (
+          <div className="mt-2 flex gap-1.5">
+            {b.status === 'Requested' && (
+              <>
+                <Btn size="sm" variant="danger" icon={X} className="flex-1" disabled={busy} onClick={() => { setDeclineFor(b); setDeclineReason(''); }}>Decline</Btn>
+                <Btn size="sm" variant="primary" icon={Check} className="flex-1" loading={busy} onClick={() => accept(b)}>Accept</Btn>
+              </>
+            )}
+            {next && <Btn size="sm" variant={b.status === 'In Progress' ? 'accent' : 'dark'} className="flex-1" loading={busy} onClick={() => advance(b)}>{next.label}</Btn>}
+          </div>
+        )}
+      </article>
     );
   };
 
-  const navSections = [
-    {
-      title: 'MAIN MENU',
-      items: [
-        { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-        {
-          id: 'requests',
-          label: 'Job Requests',
-          icon: ClipboardList,
-          badge: requestedJobs.length
-        },
-        {
-          id: 'active',
-          label: 'Active Jobs',
-          icon: CalendarClock,
-          badge: activeJobs.length
-        },
-        { id: 'completed', label: 'Completed Jobs', icon: CheckCircle2 }
-      ]
-    },
-    {
-      title: 'OPERATIONS',
-      items: [
-        { id: 'earnings', label: 'Earnings', icon: Wallet },
-        { id: 'availability', label: 'Availability', icon: Clock },
-        { id: 'receipts', label: 'QR Receipts', icon: QrCode }
-      ]
-    },
-    {
-      title: 'GENERAL',
-      items: [
-        { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
-        { id: 'profile', label: 'Business Profile', icon: Briefcase },
-        { id: 'settings', label: 'Settings', icon: Settings }
-      ]
-    }
-  ];
+  /* ----------------------------- tabs ----------------------------- */
+  const overview = (
+    <div className="space-y-5">
+      <PageHeader
+        title={`Welcome back, ${user.businessName || user.name}`}
+        subtitle={`${user.serviceCategory || 'Service partner'} · ${user.area ? `${user.area}, ` : ''}${user.city || 'Pakistan'}`}
+        actions={
+          <button
+            onClick={async () => {
+              const next = { ...avail, isAvailable: !avail.isAvailable };
+              setAvail(next);
+              try { await authService.updateProfile(next); await reloadUser(); toast(next.isAvailable ? 'You are accepting bookings.' : 'Paused: new customers will not see you.', 'info'); } catch (e) { setAvail(avail); toast(e.message || 'Could not change availability.', 'error'); }
+            }}
+            className={cx('inline-flex h-9 items-center gap-2 rounded-[10px] border px-3 text-sm font-semibold', avail.isAvailable ? 'border-brand/30 bg-brand-50 text-brand-700' : 'border-line bg-panel text-muted')}
+            aria-pressed={avail.isAvailable}
+          >
+            <span className={cx('h-2 w-2 rounded-full', avail.isAvailable ? 'bg-brand' : 'bg-faint')} />
+            {avail.isAvailable ? 'Accepting bookings' : 'Paused'}
+          </button>
+        }
+      />
+      <StatRibbon items={[
+        { label: 'New requests', value: requested.length, icon: Bell, tone: requested.length ? 'warn' : undefined, hint: requested.length ? 'Waiting for your answer' : 'All caught up' },
+        { label: 'Jobs in progress', value: active.length, icon: Briefcase, hint: 'Accepted, travelling or working' },
+        { label: 'Completed', value: completed.length, icon: CheckCheck, hint: `${bookings.length} jobs in total` },
+        { label: 'Rating', value: user.totalReviews > 0 ? Number(user.averageRating).toFixed(1) : 'New', icon: Star, hint: user.totalReviews > 0 ? `${user.totalReviews} customer reviews` : 'Finish a job to get rated' },
+        { label: 'Earnings', value: money(user.walletBalance ?? wallet.summary?.providerEarnings), icon: Banknote, tone: 'good', hint: '90% of each job after the 10% fee' }
+      ]} />
 
-  const availabilityBadge = (
-    <button
-      type="button"
-      onClick={() => setActiveTab('availability')}
-      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-        user.isAvailable !== false
-          ? 'bg-[#EBF7F0] border-[#CBEAD8] text-[#0B6E4F]'
-          : 'bg-slate-100 border-slate-200 text-slate-600'
-      }`}
-    >
-      <span>{user.isAvailable !== false ? 'Available for Jobs' : 'Paused'}</span>
-    </button>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <Panel title="Needs your answer" subtitle="Accept or decline so the customer can plan." action={requested.length > 0 && <Btn size="sm" onClick={() => setTab('jobs')}>Open job board</Btn>}>
+          {live.loading ? <Skeleton className="h-28" /> : requested.length === 0 ? (
+            <Empty icon={Bell} title="No new requests" hint={`New bookings in ${user.area ? `${user.area}, ` : ''}${user.city || 'your area'} show up here by themselves.`} />
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">{requested.slice(0, 4).map((b) => <JobCard key={b.id} b={b} />)}</div>
+          )}
+        </Panel>
+        <Panel title="Today’s pipeline" subtitle="Jobs you are working on.">
+          {active.length === 0 ? <Empty icon={Briefcase} title="Nothing in progress" hint="Accepted jobs appear here with their next step." /> : (
+            <ul className="space-y-3">
+              {active.slice(0, 4).map((b) => (
+                <li key={b.id} className="rounded-xl border border-line-soft p-3">
+                  <div className="mb-2 flex items-center justify-between text-sm"><b>{b.serviceTitle}</b><span className="font-mono text-xs text-muted">{b.trackingId}</span></div>
+                  <RouteRail status={b.status} />
+                  <div className="mt-3 flex justify-end">{NEXT[b.status] && <Btn size="sm" variant="dark" icon={ArrowRight} loading={busyId === b.id} onClick={() => advance(b)}>{NEXT[b.status].label}</Btn>}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </div>
+    </div>
   );
+
+  const boardData = COLUMNS.map((c) => ({ id: c, items: bookings.filter((b) => b.status === c && matches(b)).slice(0, c === 'Completed' ? 8 : 50) }));
+  const jobs = (
+    <div className="space-y-5">
+      <PageHeader
+        title="Jobs"
+        subtitle="Move each job one step at a time. Customers see every change right away."
+        actions={<Tabs value={jobsView} onChange={setJobsView} options={[{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }]} />}
+      />
+      {jobsView === 'board' ? (
+        <div className="ui-scroll -mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+          <div className="grid min-w-[1080px] grid-cols-5 gap-3">
+            {boardData.map((col) => (
+              <section key={col.id} className="rounded-[14px] bg-line-soft/70 p-2.5" aria-label={col.id}>
+                <header className="mb-2.5 flex items-center justify-between px-1.5"><Pill status={col.id} /><span className="text-xs font-semibold text-muted">{bookings.filter((b) => b.status === col.id).length}</span></header>
+                <div className="space-y-2.5">
+                  {col.items.length === 0 ? <p className="px-2 py-6 text-center text-xs text-faint">Empty</p> : col.items.map((b) => <JobCard key={b.id} b={b} compact />)}
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <Panel flush>
+          <DataTable
+            rows={bookings.filter(matches)}
+            onRowClick={setDetail}
+            empty={<Empty title="No jobs match" hint="Try clearing the search." />}
+            columns={[
+              { key: 'trackingId', label: 'Job', render: (b) => <span className="font-mono text-[12px] font-semibold text-brand-700">{b.trackingId}</span> },
+              { key: 'serviceTitle', label: 'Service', render: (b) => <div><div className="font-semibold">{b.serviceTitle}</div><div className="text-xs text-muted">{b.customerName}</div></div> },
+              { key: 'when', label: 'When', render: (b) => `${fmtDate(b.scheduledDate, { day: 'numeric', month: 'short' })}, ${b.scheduledTime}` },
+              { key: 'status', label: 'Status', render: (b) => <Pill status={b.status} /> },
+              { key: 'price', label: 'Price', align: 'right', render: (b) => money(b.estimatedPrice) }
+            ]}
+          />
+        </Panel>
+      )}
+    </div>
+  );
+
+  const s = wallet.summary || {};
+  const earnings = (
+    <div className="space-y-5">
+      <PageHeader title="Earnings" subtitle="Your payout lands here as soon as a paid job is marked completed." />
+      <StatRibbon items={[
+        { label: 'Available balance', value: money(user.walletBalance ?? s.providerEarnings), tone: 'good', hint: `${s.completedCount || 0} settled jobs` },
+        { label: 'Job value', value: money(s.grossAmount), hint: 'What customers paid' },
+        { label: 'Platform fee', value: money(s.platformFees), hint: '10% per completed job' }
+      ]} />
+      <Panel title="Transactions" flush>
+        <DataTable
+          rows={wallet.transactions || []}
+          empty={<Empty icon={Wallet} title="No payouts yet" hint="Complete a paid job and the payout shows up here." />}
+          columns={[
+            { key: 'transactionId', label: 'Transaction', render: (t) => <span className="font-mono text-[12px]">{t.transactionId}</span> },
+            { key: 'trackingId', label: 'Job', render: (t) => <span className="font-mono text-[12px] text-brand-700">{t.trackingId}</span> },
+            { key: 'serviceTitle', label: 'Service' },
+            { key: 'createdAt', label: 'Date', render: (t) => fmtDateTime(t.paidAt || t.createdAt) },
+            { key: 'amount', label: 'Amount', align: 'right', render: (t) => <b>{money(t.amount)}</b> }
+          ]}
+        />
+      </Panel>
+    </div>
+  );
+
+  const availability = (
+    <div className="space-y-5">
+      <PageHeader title="Availability" subtitle="Customers can only book the days and time slots you switch on." />
+      <form onSubmit={saveAvailability} className="space-y-5">
+        <Panel title="Status">
+          <label className="flex items-center gap-3 text-sm">
+            <input type="checkbox" checked={avail.isAvailable} onChange={(e) => setAvail((a) => ({ ...a, isAvailable: e.target.checked }))} className="h-4 w-4 accent-[#12805c]" />
+            <span><b>Accept new bookings</b><span className="block text-muted">Turn off while you are away. Existing jobs stay as they are.</span></span>
+          </label>
+        </Panel>
+        <Panel title="Working days">
+          <div className="flex flex-wrap gap-2">
+            {ALL_DAYS.map((d) => {
+              const on = avail.availabilityDays.includes(d);
+              return <button key={d} type="button" aria-pressed={on} onClick={() => toggleIn('availabilityDays', d)} className={cx('h-9 min-w-[56px] rounded-[10px] border px-3 text-sm font-semibold', on ? 'border-brand bg-brand text-white' : 'border-line bg-panel text-muted hover:text-ink')}>{d}</button>;
+            })}
+          </div>
+        </Panel>
+        <Panel title="Time slots" subtitle="Pick every slot you can take.">
+          <div className="flex flex-wrap gap-2">
+            {STANDARD_SLOTS.map((slot) => {
+              const on = avail.availabilitySlots.includes(slot);
+              return <button key={slot} type="button" aria-pressed={on} onClick={() => toggleIn('availabilitySlots', slot)} className={cx('h-9 rounded-[10px] border px-3 text-sm font-semibold', on ? 'border-brand bg-brand-50 text-brand-700' : 'border-line bg-panel text-muted hover:text-ink')}>{slot}</button>;
+            })}
+          </div>
+          <div className="mt-4 max-w-xs"><Field label="Working hours"><Input value={avail.workingHours} onChange={(e) => setAvail((a) => ({ ...a, workingHours: e.target.value }))} /></Field></div>
+        </Panel>
+        <div className="flex justify-end"><Btn variant="primary" size="lg" type="submit" loading={savingAvail} disabled={avail.availabilityDays.length === 0 || avail.availabilitySlots.length === 0}>Save availability</Btn></div>
+      </form>
+    </div>
+  );
+
+  const receiptsTab = (
+    <div className="space-y-5">
+      <PageHeader title="QR receipts" subtitle="Every job has a QR pass. Customers scan it to follow their booking." />
+      <Panel flush>
+        <DataTable
+          rows={receipts}
+          rowKey={(r) => r.receipt?.id}
+          empty={<Empty icon={QrCode} title="No receipts yet" hint="A receipt is created with every booking." />}
+          columns={[
+            { key: 'n', label: 'Receipt', render: (r) => <span className="font-mono text-[12px]">{r.receipt?.receiptNumber}</span> },
+            { key: 's', label: 'Service', render: (r) => <div><div className="font-semibold">{r.booking?.serviceTitle}</div><div className="text-xs text-muted">{r.booking?.customerName}</div></div> },
+            { key: 'st', label: 'Status', render: (r) => <Pill status={r.booking?.status} /> },
+            { key: 'a', label: '', align: 'right', render: (r) => <Btn size="sm" icon={QrCode} onClick={() => openQr(r.booking.id, r)}>Open</Btn> }
+          ]}
+        />
+      </Panel>
+    </div>
+  );
+
+  const notif = (
+    <div className="space-y-5">
+      <PageHeader title="Notifications" actions={unread > 0 && <Btn icon={CheckCheck} onClick={markAll}>Mark all read</Btn>} />
+      <Panel flush>
+        {notifications.length === 0 ? <Empty icon={Bell} title="No notifications" hint="New requests, payments and reviews land here." /> : (
+          <ul className="divide-y divide-line-soft">
+            {notifications.map((n) => (
+              <li key={n.id} className={cx('flex items-start gap-3 px-5 py-3.5', !n.isRead && 'bg-sun-50/60')}>
+                <span className={cx('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.isRead ? 'bg-line' : 'bg-sun')} />
+                <div className="min-w-0 flex-1 text-sm"><div className="font-semibold">{n.title}</div><p className="text-[13px] text-muted">{n.message}</p><div className="mt-1 text-xs text-faint">{timeAgo(n.createdAt)}</div></div>
+                {!n.isRead && <Btn size="sm" variant="quiet" onClick={() => markRead(n.id)}>Mark read</Btn>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    </div>
+  );
+
+  const content = {
+    overview,
+    jobs,
+    earnings,
+    availability,
+    verification: <div className="space-y-5"><PageHeader title="Verification" subtitle="Customers only see verified partners." /><ProviderVerificationPanel user={user} onSubmitted={async () => { await reloadUser(); }} /></div>,
+    receipts: receiptsTab,
+    notifications: notif,
+    profile: <div className="space-y-5"><PageHeader title="Business profile" /><AccountSettingsPanel mode="profile" /></div>,
+    settings: <div className="space-y-5"><PageHeader title="Settings" /><AccountSettingsPanel mode="settings" /></div>
+  }[tab];
+
+  const nav = [
+    { group: 'Work', items: [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'jobs', label: 'Jobs', icon: KanbanSquare, badge: requested.length || undefined },
+      { id: 'earnings', label: 'Earnings', icon: Wallet },
+      { id: 'availability', label: 'Availability', icon: CalendarClock }
+    ] },
+    { group: 'Business', items: [
+      { id: 'verification', label: 'Verification', icon: ShieldCheck },
+      { id: 'receipts', label: 'QR receipts', icon: QrCode },
+      { id: 'notifications', label: 'Notifications', icon: Bell, badge: unread || undefined },
+      { id: 'profile', label: 'Business profile', icon: Briefcase },
+      { id: 'settings', label: 'Settings', icon: Settings }
+    ] }
+  ];
 
   return (
     <>
-      <DashboardShell
-        roleLabel="Service Partner"
+      <Shell
+        brandSub="Service partner"
+        nav={nav}
+        active={tab}
+        onSelect={setTab}
         user={user}
-        navSections={navSections}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        onLogout={handleLogout}
+        userSub={`Provider · ${user.approvalStatus === 'Approved' ? 'Verified' : user.approvalStatus}`}
+        onLogout={async () => { await logout(); onNavigate('/login'); }}
         onNavigate={onNavigate}
-        onRefresh={loadWorkspace}
-        unreadCount={unreadCount}
-        onBellClick={() => setActiveTab('notifications')}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder="Search jobs by ID, customer, or press ⌘K..."
-        breadcrumbTitle={TAB_TITLES[activeTab] || 'Overview'}
-        welcomeTitle={
-          activeTab === 'overview'
-            ? user.businessName || user.name
-            : TAB_TITLES[activeTab]
-        }
-        welcomeSubtitle={
-          activeTab === 'overview'
-            ? `${user.serviceCategory} · ${user.area}, ${user.city} · Approved Sahulat Partner`
-            : `${user.serviceCategory} · ${user.city}`
-        }
-        primaryAction={availabilityBadge}
+        unread={unread}
+        onBell={() => setTab('notifications')}
+        onRefresh={live.reload}
+        refreshing={live.refreshing}
+        updatedAt={live.updatedAt}
+        search={tab === 'jobs' ? query : undefined}
+        onSearch={tab === 'jobs' ? setQuery : undefined}
+        searchPlaceholder="Search jobs"
       >
-        {feedback.text && (
-          <div
-            role="status"
-            className={`p-3.5 rounded-xl border text-xs font-medium ${
-              feedback.type === 'error'
-                ? 'bg-rose-50 border-rose-200 text-rose-800'
-                : 'bg-[#EBF7F0] border-[#CBEAD8] text-[#0B6E4F]'
-            }`}
-          >
-            {feedback.text}
-          </div>
+        {live.error && !live.loading && <div role="status" className="mb-4 rounded-xl border border-[#f0c4cf] bg-rose-50 px-4 py-3 text-sm text-rose">Could not refresh: {live.error}. Showing the last data we have.</div>}
+        {content}
+      </Shell>
+
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        title={detail?.serviceTitle || ''}
+        subtitle={detail?.trackingId}
+        width={620}
+        footer={detail && (
+          <>
+            <Btn icon={QrCode} onClick={() => openQr(detail.id)}>QR receipt</Btn>
+            {['Accepted', 'On the way'].includes(detail.status) && <Btn variant="danger" loading={busyId === detail.id} onClick={() => cancelJob(detail)}>Cancel job</Btn>}
+            {NEXT[detail.status] && <Btn variant="dark" loading={busyId === detail.id} onClick={() => advance(detail)}>{NEXT[detail.status].label}</Btn>}
+            {detail.status === 'Requested' && <Btn variant="primary" loading={busyId === detail.id} onClick={() => accept(detail)}>Accept job</Btn>}
+          </>
         )}
-
-        {/* OVERVIEW TAB */}
-        {activeTab === 'overview' && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 tabular-nums">
-              <button
-                type="button"
-                onClick={() => setActiveTab('requests')}
-                className="text-left bg-white rounded-2xl border border-[#EAECEF] p-5 hover:border-[#CBEAD8] cursor-pointer shadow-2xs"
-              >
-                <div className="text-xs font-semibold text-slate-500">Total Jobs</div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-2">{bookings.length}</div>
-                <div className="text-[11px] text-slate-500 mt-1">All assigned history</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('requests')}
-                className="text-left bg-white rounded-2xl border border-[#EAECEF] p-5 hover:border-[#CBEAD8] cursor-pointer shadow-2xs"
-              >
-                <div className="text-xs font-semibold text-slate-500">Pending Requests</div>
-                <div className="text-2xl font-extrabold text-amber-700 mt-2">
-                  {requestedJobs.length}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">Need response</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('active')}
-                className="text-left bg-white rounded-2xl border border-[#EAECEF] p-5 hover:border-[#CBEAD8] cursor-pointer shadow-2xs"
-              >
-                <div className="text-xs font-semibold text-slate-500">Active Jobs</div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-2">{activeJobs.length}</div>
-                <div className="text-[11px] text-slate-500 mt-1">In progress pipeline</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('completed')}
-                className="text-left bg-white rounded-2xl border border-[#EAECEF] p-5 hover:border-[#CBEAD8] cursor-pointer shadow-2xs"
-              >
-                <div className="text-xs font-semibold text-slate-500">Completed Jobs</div>
-                <div className="text-2xl font-extrabold text-[#0B6E4F] mt-2">
-                  {completedJobs.length}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">Finished services</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('earnings')}
-                className="text-left bg-white rounded-2xl border border-[#EAECEF] p-5 hover:border-[#CBEAD8] cursor-pointer shadow-2xs"
-              >
-                <div className="text-xs font-semibold text-slate-500">Simulated Earnings</div>
-                <div className="text-2xl font-extrabold text-[#0B6E4F] mt-2">
-                  PKR {Number(walletData.summary?.providerEarnings || 0).toLocaleString()}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">Net after 10% platform fee</div>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <div className="lg:col-span-8 bg-white rounded-2xl border border-[#EAECEF] p-5 sm:p-6 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Incoming Requests &amp; Active Pipeline
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('active')}
-                    className="text-xs font-semibold text-[#0B6E4F] hover:underline cursor-pointer"
-                  >
-                    Manage all
-                  </button>
-                </div>
-                {renderBookingCards(
-                  [...requestedJobs, ...activeJobs].slice(0, 4),
-                  'No active requests right now',
-                  `New customer bookings in ${user.area}, ${user.city} appear here automatically.`
-                )}
-              </div>
-
-              <div className="lg:col-span-4 space-y-5">
-                <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs space-y-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-900">Availability Snapshot</h3>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('availability')}
-                      className="text-xs font-semibold text-[#0B6E4F] hover:underline cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-[#F6F7F9] border border-[#EAECEF] space-y-1.5">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Status</span>
-                      <span className="font-bold text-[#0B6E4F]">
-                        {user.isAvailable !== false ? 'Accepting Bookings' : 'Paused'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Hours</span>
-                      <span className="font-semibold text-slate-800">{availForm.workingHours}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Days</span>
-                      <span className="font-semibold text-slate-800">
-                        {availForm.availabilityDays.join(', ')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs">
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-bold text-slate-900">Job Alerts</h3>
-                    {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleMarkAllRead}
-                        className="text-[11px] font-semibold text-[#0B6E4F] hover:underline cursor-pointer"
-                      >
-                        Mark all read
-                      </button>
-                    )}
-                  </div>
-                  {notifications.length === 0 ? (
-                    <p className="text-xs text-slate-500">No job alerts yet.</p>
-                  ) : (
-                    <div className="space-y-2 max-h-64 overflow-y-auto">
-                      {notifications.slice(0, 4).map((n) => (
-                        <div
-                          key={n.id}
-                          className={`p-3 rounded-xl border text-xs ${
-                            n.isRead
-                              ? 'bg-[#F6F7F9] border-[#EAECEF] text-slate-600'
-                              : 'bg-[#EBF7F0]/70 border-[#CBEAD8] text-slate-900'
-                          }`}
-                        >
-                          <div className="font-bold">{n.title}</div>
-                          <p className="text-[11px] mt-0.5">{n.message}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* JOB REQUESTS TAB */}
-        {activeTab === 'requests' && (
-          <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 sm:p-6 shadow-2xs space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">New Job Requests</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Accept or decline incoming service slots promptly
-              </p>
-            </div>
-            {renderBookingCards(
-              requestedJobs,
-              'No pending job requests',
-              'You have responded to all incoming service requests.'
-            )}
-          </div>
-        )}
-
-        {/* ACTIVE JOBS TAB */}
-        {activeTab === 'active' && (
-          <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 sm:p-6 shadow-2xs space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Active Jobs</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Advance job stages sequentially (Accepted → On the way → In Progress → Completed)
-              </p>
-            </div>
-            {renderBookingCards(
-              activeJobs,
-              'No active jobs in progress',
-              'Accepted jobs appear here until marked completed.'
-            )}
-          </div>
-        )}
-
-        {/* COMPLETED JOBS TAB */}
-        {activeTab === 'completed' && (
-          <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 sm:p-6 shadow-2xs space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Completed Jobs Archive</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Verified completed services and downloadable QR receipts
-              </p>
-            </div>
-            {renderBookingCards(
-              completedJobs,
-              'No completed jobs yet',
-              'Completed bookings automatically settle earnings to your ledger.'
-            )}
-          </div>
-        )}
-
-        {/* EARNINGS TAB */}
-        {activeTab === 'earnings' && (
+      >
+        {detail && (
           <div className="space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
-              <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs">
-                <div className="text-xs font-semibold text-slate-500">Net Provider Earnings</div>
-                <div className="text-2xl font-extrabold text-[#0B6E4F] mt-2">
-                  PKR {Number(walletData.summary?.providerEarnings || 0).toLocaleString()}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  {walletData.summary?.completedCount || 0} completed settlements
-                </div>
-              </div>
-              <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs">
-                <div className="text-xs font-semibold text-slate-500">Gross Job Value</div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-2">
-                  PKR {Number(walletData.summary?.grossAmount || 0).toLocaleString()}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">Total billed booking estimates</div>
-              </div>
-              <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs">
-                <div className="text-xs font-semibold text-slate-500">Platform Commission (10%)</div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-2">
-                  PKR {Number(walletData.summary?.platformFees || 0).toLocaleString()}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">Marketplace support &amp; verification</div>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 sm:p-6 shadow-2xs">
-              <h2 className="text-base font-bold text-slate-900 mb-4">Earnings Ledger</h2>
-              {(walletData.transactions || []).length === 0 ? (
-                <div className="py-10 text-center rounded-xl bg-[#F6F7F9] text-xs text-slate-500">
-                  No settled earnings recorded yet. Mark an active job Completed to record earnings.
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs tabular-nums">
-                    <thead>
-                      <tr className="border-b border-[#EAECEF] text-slate-500 font-semibold">
-                        <th className="py-2.5 pr-3">Transaction / Receipt</th>
-                        <th className="py-2.5 px-3">Booking</th>
-                        <th className="py-2.5 px-3">Customer</th>
-                        <th className="py-2.5 px-3">Gross</th>
-                        <th className="py-2.5 px-3">Net Earning</th>
-                        <th className="py-2.5 pl-3 text-right">Date</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {walletData.transactions.map((t) => (
-                        <tr key={t.id}>
-                          <td className="py-3 pr-3 font-mono">
-                            <div className="font-bold text-slate-900">{t.transactionId}</div>
-                            <div className="text-[11px] text-slate-500">{t.receiptNumber}</div>
-                          </td>
-                          <td className="py-3 px-3">
-                            <div className="font-mono font-bold text-[#0B6E4F]">{t.trackingId}</div>
-                            <div className="text-[11px] text-slate-500">{t.serviceTitle}</div>
-                          </td>
-                          <td className="py-3 px-3 text-slate-700">{t.customerName}</td>
-                          <td className="py-3 px-3 text-slate-600">
-                            PKR {Number(t.amount || 0).toLocaleString()}
-                          </td>
-                          <td className="py-3 px-3 font-bold text-[#0B6E4F]">
-                            PKR {Number(t.providerEarning || 0).toLocaleString()}
-                          </td>
-                          <td className="py-3 pl-3 text-right text-slate-500">
-                            {new Date(t.paidAt).toLocaleDateString()}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* AVAILABILITY TAB */}
-        {activeTab === 'availability' && (
-          <form
-            onSubmit={handleSaveAvailability}
-            className="bg-white rounded-2xl border border-[#EAECEF] p-6 shadow-2xs max-w-2xl space-y-5 text-xs"
-          >
+            <div className="flex items-center gap-2"><Pill status={detail.status} /><Pill status={detail.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid'} /></div>
+            {!['Cancelled', 'Rejected'].includes(detail.status) && <RouteRail status={detail.status} stamps={stampsFrom(detail)} />}
+            <dl className="grid gap-3 rounded-xl bg-canvas p-4 text-sm sm:grid-cols-2">
+              <div><dt className="text-xs text-muted">Customer</dt><dd className="font-semibold">{detail.customerName}</dd></div>
+              <div><dt className="text-xs text-muted">Phone</dt><dd className="font-semibold">{detail.customerPhone ? <a className="inline-flex items-center gap-1 text-brand-700" href={`tel:${detail.customerPhone}`}><Phone size={13} />{detail.customerPhone}</a> : '-'}</dd></div>
+              <div><dt className="text-xs text-muted">Schedule</dt><dd className="font-semibold">{fmtDate(detail.scheduledDate)}, {detail.scheduledTime}</dd></div>
+              <div><dt className="text-xs text-muted">Price</dt><dd className="font-semibold">{money(detail.estimatedPrice)}</dd></div>
+              <div className="sm:col-span-2"><dt className="text-xs text-muted">Address</dt><dd className="font-semibold">{detail.address}</dd></div>
+              {detail.description && <div className="sm:col-span-2"><dt className="text-xs text-muted">Customer note</dt><dd>{detail.description}</dd></div>}
+            </dl>
             <div>
-              <h2 className="text-base font-bold text-slate-900">Service Availability Controls</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Pause or resume incoming customer bookings and set your working hours
-              </p>
-            </div>
-
-            <label className="flex items-center justify-between p-4 rounded-xl bg-[#F6F7F9] border border-[#EAECEF] cursor-pointer">
-              <div>
-                <div className="font-bold text-slate-900">Accepting New Booking Requests</div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
-                  When disabled, customers will not see your profile in instant booking slots
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={availForm.isAvailable}
-                onChange={(e) => setAvailForm({ ...availForm, isAvailable: e.target.checked })}
-                className="w-4 h-4 accent-[#0B6E4F]"
-              />
-            </label>
-
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1.5">Working Hours</label>
-              <input
-                type="text"
-                value={availForm.workingHours}
-                onChange={(e) => setAvailForm({ ...availForm, workingHours: e.target.value })}
-                placeholder="09:00 AM - 07:00 PM"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAECEF] bg-[#F6F7F9] focus:bg-white text-slate-900"
-              />
-            </div>
-
-            <div>
-              <div className="font-semibold text-slate-700 mb-2">Active Service Days</div>
-              <div className="flex flex-wrap gap-2">
-                {ALL_DAYS.map((day) => {
-                  const selected = availForm.availabilityDays.includes(day);
-                  return (
-                    <button
-                      key={day}
-                      type="button"
-                      onClick={() =>
-                        setAvailForm((prev) => ({
-                          ...prev,
-                          availabilityDays: selected
-                            ? prev.availabilityDays.filter((d) => d !== day)
-                            : [...prev.availabilityDays, day]
-                        }))
-                      }
-                      className={`px-3.5 py-2 rounded-xl border font-bold cursor-pointer ${
-                        selected
-                          ? 'bg-[#EBF7F0] border-[#0B6E4F] text-[#0B6E4F]'
-                          : 'bg-[#F6F7F9] border-[#EAECEF] text-slate-600'
-                      }`}
-                    >
-                      {day}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={savingAvail}
-              className="px-4 py-2.5 rounded-xl bg-[#0B6E4F] hover:bg-[#08553D] text-white font-bold cursor-pointer"
-            >
-              {savingAvail ? 'Saving Availability...' : 'Save Availability Settings'}
-            </button>
-          </form>
-        )}
-
-        {/* QR RECEIPTS TAB */}
-        {activeTab === 'receipts' && (
-          <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 sm:p-6 shadow-2xs space-y-5">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Booking QR Receipts</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Print or share official Sahulat verification passes for your assigned bookings
-              </p>
-            </div>
-
-            {receipts.length === 0 ? (
-              <div className="py-10 text-center rounded-xl bg-[#F6F7F9] text-xs text-slate-500">
-                QR receipts appear automatically when bookings are assigned to you.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {receipts.map((item) => {
-                  const { booking, receipt, qrDataUrl } = item;
-                  const isRevoked = receipt.status === 'Revoked';
-                  return (
-                    <div
-                      key={receipt.id}
-                      className="p-4 rounded-2xl bg-[#F6F7F9] border border-[#EAECEF] flex items-center gap-4"
-                    >
-                      <div className="w-24 h-24 rounded-xl bg-white border border-[#EAECEF] p-2 shrink-0 flex items-center justify-center">
-                        {qrDataUrl && (
-                          <img
-                            src={qrDataUrl}
-                            alt={`QR ${booking.trackingId}`}
-                            className={`w-full h-full ${isRevoked ? 'opacity-25 grayscale' : ''}`}
-                          />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-bold text-[#0B6E4F]">
-                            {booking.trackingId}
-                          </span>
-                          <span className="font-mono text-[10px] text-slate-500">
-                            {receipt.receiptNumber}
-                          </span>
-                        </div>
-                        <div className="font-bold text-slate-900 truncate">{booking.serviceTitle}</div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          {booking.scheduledDate} · {booking.status}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => openQrForBooking(booking.id, item)}
-                            className="px-2.5 py-1 rounded-lg bg-[#0B6E4F] text-white font-semibold cursor-pointer"
-                          >
-                            View / Print
-                          </button>
-                          {!isRevoked && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  bookingService.downloadBookingReceipt(booking.id, 'svg')
-                                }
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#EAECEF] bg-white text-slate-700 font-semibold cursor-pointer"
-                              >
-                                <Download className="w-3 h-3" aria-hidden="true" />
-                                <span>SVG</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onNavigate(`/track/${receipt.publicToken}`)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#CBEAD8] bg-[#EBF7F0] text-[#0B6E4F] font-semibold cursor-pointer"
-                              >
-                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                                <span>Track</span>
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* NOTIFICATIONS TAB */}
-        {activeTab === 'notifications' && (
-          <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 sm:p-6 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">Job Notifications</h2>
-                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                  {unreadCount} unread alert{unreadCount === 1 ? '' : 's'}
-                </p>
-              </div>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleMarkAllRead}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EBF7F0] text-[#0B6E4F] text-xs font-bold cursor-pointer"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Mark all read</span>
-                </button>
-              )}
-            </div>
-
-            {notifications.length === 0 ? (
-              <p className="text-xs text-slate-500 py-8 text-center bg-[#F6F7F9] rounded-xl">
-                No notifications yet.
-              </p>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {notifications.map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => !n.isRead && handleMarkNotifRead(n.id)}
-                    className={`w-full text-left py-3.5 px-3 rounded-xl cursor-pointer ${
-                      n.isRead ? 'bg-white' : 'bg-[#EBF7F0]/55'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900">{n.title}</span>
-                      {!n.isRead && (
-                        <span className="px-2 py-0.5 rounded-md bg-[#0B6E4F] text-white text-[10px] font-bold">
-                          New
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-600 mt-1">{n.message}</p>
-                    <div className="text-[10px] text-slate-400 mt-1 tabular-nums">
-                      {new Date(n.createdAt).toLocaleString()}
-                    </div>
-                  </button>
+              <h3 className="mb-2 font-display text-sm font-semibold">Status history</h3>
+              <ol className="divide-y divide-line-soft rounded-xl border border-line-soft">
+                {(detail.statusHistory || []).map((h, i) => (
+                  <li key={i} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
+                    <span><b>{h.status}</b> <span className="text-muted">by {h.changedByRole}</span>{h.note && <span className="block text-[13px] text-muted">{h.note}</span>}</span>
+                    <span className="shrink-0 text-xs text-faint">{fmtDateTime(h.timestamp)}</span>
+                  </li>
                 ))}
-              </div>
-            )}
+              </ol>
+            </div>
           </div>
         )}
+      </Modal>
 
-        {/* BUSINESS PROFILE & SETTINGS TABS */}
-        {(activeTab === 'profile' || activeTab === 'settings') && (
-          <AccountSettingsPanel mode="settings" />
-        )}
-      </DashboardShell>
+      <Modal
+        open={Boolean(declineFor)}
+        onClose={() => setDeclineFor(null)}
+        title="Decline this job?"
+        subtitle={declineFor?.trackingId}
+        width={460}
+        footer={<><Btn onClick={() => setDeclineFor(null)}>Keep job</Btn><Btn variant="danger" loading={busyId === declineFor?.id} onClick={decline}>Decline job</Btn></>}
+      >
+        <p className="mb-3 text-sm text-muted">{declineFor?.paymentStatus === 'Paid' ? 'The customer has already paid. They will be refunded in full.' : 'The customer will be told right away.'}</p>
+        <Field label="Reason"><Textarea value={declineReason} onChange={(e) => setDeclineReason(e.target.value)} placeholder="For example: fully booked that day" /></Field>
+      </Modal>
 
-      <QrReceiptModal
-        isOpen={qrModalState.isOpen}
-        bookingId={qrModalState.bookingId}
-        initialData={qrModalState.initialData}
-        onClose={() => setQrModalState({ isOpen: false, bookingId: null, initialData: null })}
-        onNavigate={onNavigate}
-      />
+      <QrReceiptModal isOpen={qr.isOpen} bookingId={qr.bookingId} initialData={qr.initialData} onClose={() => setQr({ isOpen: false, bookingId: null, initialData: null })} onNavigate={onNavigate} />
     </>
   );
-};
+}
+
+export const ProviderDashboard = (props) => (
+  <ToastProvider>
+    <Dashboard {...props} />
+  </ToastProvider>
+);

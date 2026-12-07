@@ -14,6 +14,7 @@ import {
   Settings,
   Calendar
 } from 'lucide-react';
+import { resolveApiUrl } from '../../services/api';
 
 function getInitials(name) {
   const parts = String(name || 'S')
@@ -97,18 +98,18 @@ export const DashboardShell = ({
   const renderSidebarBody = (isCompact) => (
     <div className="flex flex-col h-full bg-white select-none">
       {/* Brand Header */}
-      <div className="h-16 px-4 flex items-center justify-between border-b border-[#EAECEF] shrink-0">
+      <div className="h-16 px-4 flex items-center justify-between border-b border-[#e6eae8] shrink-0">
         <button
           type="button"
           onClick={() => onSelectTab(allItems[0]?.id || 'overview')}
           className="flex items-center gap-2.5 min-w-0 cursor-pointer"
         >
-          <div className="w-9 h-9 rounded-xl bg-[#0B6E4F] text-white flex items-center justify-center font-extrabold text-base shrink-0 shadow-2xs">
+          <div className="w-9 h-9 rounded-xl bg-[#185c37] text-white flex items-center justify-center font-extrabold text-base shrink-0 shadow-2xs font-heading">
             S
           </div>
           {!isCompact && (
             <div className="text-left min-w-0">
-              <div className="text-[15px] font-extrabold tracking-tight text-slate-900 leading-none">
+              <div className="text-[15px] font-extrabold tracking-tight text-slate-900 leading-none font-heading">
                 Sahulat
               </div>
               <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mt-1 truncate">
@@ -173,17 +174,17 @@ export const DashboardShell = ({
                       isCompact ? 'justify-center px-2' : 'justify-between px-3'
                     } py-2.5 rounded-xl text-[13px] transition-colors cursor-pointer ${
                       isActive
-                        ? 'bg-[#EBF7F0] text-[#0B6E4F] font-semibold'
+                        ? 'bg-[#e9f4ee] text-[#185c37] font-semibold'
                         : isDanger
                           ? 'text-rose-700 hover:bg-rose-50 font-medium'
-                          : 'text-slate-600 hover:bg-[#F6F7F9] hover:text-slate-900 font-medium'
+                          : 'text-slate-600 hover:bg-[#f4f6f5] hover:text-slate-900 font-medium'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <Icon
                         className={`w-4 h-4 shrink-0 ${
                           isActive
-                            ? 'text-[#0B6E4F]'
+                            ? 'text-[#185c37]'
                             : isDanger
                               ? 'text-rose-600'
                               : 'text-slate-400'
@@ -197,7 +198,7 @@ export const DashboardShell = ({
                       <span
                         className={`ml-2 px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
                           isActive
-                            ? 'bg-[#0B6E4F] text-white'
+                            ? 'bg-[#185c37] text-white'
                             : 'bg-slate-100 text-slate-700'
                         }`}
                       >
@@ -244,11 +245,11 @@ export const DashboardShell = ({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F6F7F9] text-slate-900">
+    <div className="min-h-screen flex bg-[#f4f6f5] text-slate-900">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:block shrink-0 border-r border-[#EAECEF] bg-white sticky top-0 h-screen transition-all duration-200 ${
-          collapsed ? 'w-[74px]' : 'w-[252px]'
+        className={`hidden lg:block shrink-0 border-r border-[#e6eae8] bg-white sticky top-0 h-screen transition-all duration-200 ${
+          collapsed ? 'w-[74px]' : 'w-[248px]'
         }`}
       >
         {renderSidebarBody(collapsed)}
@@ -333,13 +334,22 @@ export const DashboardShell = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onSelectTab('settings')}
+              className="hidden md:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-[#e6eae8] bg-white hover:bg-[#f4f6f5] text-xs font-medium text-slate-700 cursor-pointer"
+            >
+              <span>Settings</span>
+              <Settings className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+            </button>
+
             {onRefresh && (
               <button
                 type="button"
                 onClick={onRefresh}
                 title="Refresh workspace data"
                 aria-label="Refresh workspace data"
-                className="w-9 h-9 rounded-xl border border-[#EAECEF] bg-white hover:bg-[#F6F7F9] text-slate-600 flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-xl border border-[#e6eae8] bg-white hover:bg-[#f4f6f5] text-slate-600 flex items-center justify-center cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -351,7 +361,7 @@ export const DashboardShell = ({
                 onClick={onHelpClick}
                 title="Help & Support"
                 aria-label="Help and support"
-                className="hidden sm:flex w-9 h-9 rounded-xl border border-[#EAECEF] bg-white hover:bg-[#F6F7F9] text-slate-600 items-center justify-center cursor-pointer"
+                className="hidden sm:flex w-9 h-9 rounded-xl border border-[#e6eae8] bg-white hover:bg-[#f4f6f5] text-slate-600 items-center justify-center cursor-pointer"
               >
                 <HelpCircle className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -362,11 +372,11 @@ export const DashboardShell = ({
               id="btn-workspace-notifications"
               onClick={onBellClick}
               aria-label="Open notifications"
-              className="relative w-9 h-9 rounded-xl border border-[#EAECEF] bg-white hover:bg-[#F6F7F9] text-slate-600 flex items-center justify-center cursor-pointer"
+              className="relative w-9 h-9 rounded-xl border border-[#e6eae8] bg-white hover:bg-[#f4f6f5] text-slate-600 flex items-center justify-center cursor-pointer"
             >
               <Bell className="w-4 h-4" aria-hidden="true" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0B6E4F] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#185c37] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
@@ -376,16 +386,29 @@ export const DashboardShell = ({
               <button
                 type="button"
                 onClick={() => setProfileMenuOpen((o) => !o)}
-                className="flex items-center gap-2.5 pl-1.5 pr-2.5 py-1 rounded-xl border border-[#EAECEF] bg-white hover:bg-[#F6F7F9] cursor-pointer"
+                className="flex items-center gap-2.5 pl-1.5 pr-2.5 py-1 rounded-xl border border-[#e6eae8] bg-white hover:bg-[#f4f6f5] cursor-pointer"
               >
-                <div className="w-7 h-7 rounded-lg bg-[#0B6E4F] text-white text-[11px] font-bold flex items-center justify-center">
-                  {getInitials(user?.name)}
-                </div>
-                <div className="hidden md:block text-left">
-                  <div className="text-xs font-bold text-slate-900 leading-tight max-w-[120px] truncate">
-                    {user?.name}
+                {user?.avatarUrl ? (
+                  <img
+                    src={resolveApiUrl(user.avatarUrl)}
+                    alt={user?.name || 'User avatar'}
+                    className="w-7 h-7 rounded-lg object-cover border border-[#e6eae8]"
+                  />
+                ) : (
+                  <div className="w-7 h-7 rounded-lg bg-[#185c37] text-white text-[11px] font-bold flex items-center justify-center">
+                    {getInitials(user?.name)}
                   </div>
-                  <div className="text-[10px] text-slate-500 leading-tight">{user?.role}</div>
+                )}
+                <div className="hidden md:block text-left">
+                  <div className="text-xs font-bold text-slate-900 leading-tight max-w-[130px] truncate">
+                    {user?.name || user?.email}
+                  </div>
+                  <div className="text-[10px] text-slate-500 leading-tight">
+                    {user?.role}
+                    {user?.role === 'Provider' && user?.verificationStage
+                      ? ` · ${user.verificationStage}`
+                      : ''}
+                  </div>
                 </div>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
               </button>

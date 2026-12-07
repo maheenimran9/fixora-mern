@@ -17,7 +17,7 @@ export const AboutPage = ({ onOpenBooking, onNavigate }) => {
               Home
             </button>
             <span aria-hidden="true">/</span>
-            <span className="text-stone-900 font-medium">Why Fixora</span>
+            <span className="text-stone-900 font-medium">Why Sahulat</span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-stone-900 tracking-tight">
             How We Vet Every Pro &amp; Back Every Visit

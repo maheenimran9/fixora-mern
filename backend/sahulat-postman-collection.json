@@ -1,0 +1,355 @@
+{
+  "info": {
+    "name": "Sahulat Marketplace API (REST — No Socket.IO)",
+    "description": "FemHack 2026 x Sahulat (MWAD-F) complete REST API collection covering Auth, One-Time Admin Bootstrap, Provider Verification, Service Catalog, Booking Lifecycle, Atomic Idempotent Simulated Wallet, QR Booking Receipts, Public Privacy-Safe Tracking, Notifications, and Admin Analytics.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "accessToken", "value": "" },
+    { "key": "bookingId", "value": "" },
+    { "key": "providerId", "value": "" },
+    { "key": "publicToken", "value": "" },
+    { "key": "idempotencyKey", "value": "pay-demo-0001" }
+  ],
+  "item": [
+    {
+      "name": "System",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth & Bootstrap",
+      "item": [
+        {
+          "name": "Admin Bootstrap Status",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/auth/admin-bootstrap-status"
+          }
+        },
+        {
+          "name": "One-Time Super Admin Bootstrap",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Maheen Imran\",\n  \"email\": \"maheen@sahulat.pk\",\n  \"password\": \"ChangeMeStrong123!\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/admin-bootstrap"
+          }
+        },
+        {
+          "name": "Register Customer",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ayesha Khan\",\n  \"email\": \"ayesha@sahulat.pk\",\n  \"password\": \"ChangeMe123!\",\n  \"phone\": \"+92-333-5566778\",\n  \"city\": \"Karachi\",\n  \"address\": \"PECHS Block 2, Karachi\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/register/customer"
+          }
+        },
+        {
+          "name": "Register Provider (Multipart with Docs)",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "name", "value": "Bilal Ahmed", "type": "text" },
+                { "key": "email", "value": "bilal@sahulat.pk", "type": "text" },
+                { "key": "password", "value": "ChangeMe123!", "type": "text" },
+                { "key": "phone", "value": "+92-300-4112233", "type": "text" },
+                { "key": "city", "value": "Karachi", "type": "text" },
+                { "key": "businessName", "value": "Karachi QuickFix Plumbing", "type": "text" },
+                { "key": "serviceCategory", "value": "Plumbing", "type": "text" },
+                { "key": "serviceArea", "value": "Karachi — Gulshan & DHA", "type": "text" },
+                { "key": "yearsExperience", "value": "7", "type": "text" },
+                { "key": "documents", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/auth/register/provider"
+          }
+        },
+        {
+          "name": "Verify Email OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ayesha@sahulat.pk\",\n  \"otp\": \"123456\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/verify-email"
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ayesha@sahulat.pk\",\n  \"password\": \"ChangeMe123!\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Current User (/me)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "Upload Profile Avatar",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "avatar", "type": "file", "src": "" }]
+            },
+            "url": "{{baseUrl}}/api/auth/avatar"
+          }
+        },
+        {
+          "name": "Resubmit Provider Verification",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "businessName", "value": "Lahore CoolCare HVAC", "type": "text" },
+                { "key": "yearsExperience", "value": "5", "type": "text" },
+                { "key": "note", "value": "Uploaded updated CNIC and trade license.", "type": "text" },
+                { "key": "documents", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/auth/provider/verification"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "X-Requested-With", "value": "XMLHttpRequest" }
+            ],
+            "url": "{{baseUrl}}/api/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Catalog & Public Providers",
+      "item": [
+        {
+          "name": "Get Service Catalog",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/catalog" }
+        },
+        {
+          "name": "List Verified Providers",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/providers/verified" }
+        },
+        {
+          "name": "Get Public Verified Provider Profile",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/providers/{{providerId}}/public" }
+        }
+      ]
+    },
+    {
+      "name": "Bookings & Simulated Wallet",
+      "item": [
+        {
+          "name": "Create Booking (Idempotent)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "book-demo-0001" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"providerId\": \"{{providerId}}\",\n  \"serviceCategory\": \"Plumbing\",\n  \"serviceTitle\": \"Leak Detection & Repair\",\n  \"scheduledDate\": \"2026-12-20\",\n  \"scheduledTime\": \"10:00 AM\",\n  \"city\": \"Karachi\",\n  \"area\": \"PECHS Block 2\",\n  \"address\": \"House 14-B, Street 6, PECHS Block 2, Karachi\",\n  \"customerPhone\": \"+92-333-5566778\",\n  \"notes\": \"Kitchen sink pipe dripping.\",\n  \"payWithWallet\": false\n}"
+            },
+            "url": "{{baseUrl}}/api/bookings"
+          }
+        },
+        {
+          "name": "Pay Booking from Sahulat Wallet (Atomic + Idempotent)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingId\": \"{{bookingId}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/wallet/pay"
+          }
+        },
+        {
+          "name": "Get My Bookings (Customer)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/bookings/my"
+          }
+        },
+        {
+          "name": "Get Provider Bookings",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/bookings/provider"
+          }
+        },
+        {
+          "name": "Update Booking Status (Provider Lifecycle)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Accepted\",\n  \"note\": \"Confirmed for 10:00 AM slot.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/bookings/{{bookingId}}/status"
+          }
+        },
+        {
+          "name": "Cancel Booking (Auto-Refund if Paid)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Rescheduling to next week.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/bookings/{{bookingId}}/cancel"
+          }
+        },
+        {
+          "name": "Get My Wallet & Ledger",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/wallet/my"
+          }
+        },
+        {
+          "name": "Add Simulated Demo Credits (Top-Up)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "topup-demo-0001" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 2000\n}"
+            },
+            "url": "{{baseUrl}}/api/wallet/topup"
+          }
+        }
+      ]
+    },
+    {
+      "name": "QR Receipt & Public Tracking",
+      "item": [
+        {
+          "name": "Get Booking QR Receipt (Parchi)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/bookings/{{bookingId}}/receipt"
+          }
+        },
+        {
+          "name": "Download Printable Receipt SVG",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/bookings/{{bookingId}}/receipt/download"
+          }
+        },
+        {
+          "name": "Public Privacy-Safe Booking Tracking",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/public/track/{{publicToken}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        {
+          "name": "Admin Analytics Overview",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/admin/analytics/overview"
+          }
+        },
+        {
+          "name": "List Provider Applications",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/admin/providers"
+          }
+        },
+        {
+          "name": "Approve / Reject Provider (Unified)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"approve\",\n  \"note\": \"CNIC and trade license verified.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/users/{{providerId}}/verify"
+          }
+        },
+        {
+          "name": "List Wallet Transactions",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/admin/transactions"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -18,6 +18,8 @@ export const BOOKING_STATUSES = [
   'Cancelled'
 ];
 
+export const BOOKING_PAYMENT_STATUSES = ['Unpaid', 'Paid', 'Refunded'];
+
 const counterSchema = new mongoose.Schema(
   {
     _id: { type: String, required: true },
@@ -31,6 +33,7 @@ const Counter =
 
 const statusHistorySubSchema = new mongoose.Schema(
   {
+    previousStatus: { type: String, default: null },
     status: { type: String, enum: BOOKING_STATUSES, required: true },
     changedBy: { type: String, required: true },
     changedByRole: { type: String, required: true },
@@ -46,6 +49,13 @@ const bookingSchema = new mongoose.Schema(
       type: String,
       required: true,
       unique: true,
+      index: true
+    },
+    idempotencyKey: {
+      type: String,
+      default: undefined,
+      unique: true,
+      sparse: true,
       index: true
     },
     customerId: { type: String, required: true, index: true },
@@ -70,7 +80,15 @@ const bookingSchema = new mongoose.Schema(
     address: { type: String, required: true, trim: true },
     scheduledDate: { type: String, required: true, trim: true },
     scheduledTime: { type: String, required: true, trim: true },
-    estimatedPrice: { type: Number, default: 0 },
+    estimatedPrice: { type: Number, default: 0, min: 0 },
+    paymentStatus: {
+      type: String,
+      enum: BOOKING_PAYMENT_STATUSES,
+      default: 'Unpaid',
+      index: true
+    },
+    paymentTransactionId: { type: String, default: '' },
+    paidAt: { type: Date, default: null },
     status: {
       type: String,
       enum: BOOKING_STATUSES,
@@ -97,6 +115,12 @@ function normalizeBookingRecord(doc) {
   return {
     ...plain,
     id,
+    paymentStatus: plain.paymentStatus || 'Unpaid',
+    paymentTransactionId: plain.paymentTransactionId || '',
+    paidAt:
+      plain.paidAt instanceof Date
+        ? plain.paidAt.toISOString()
+        : plain.paidAt || null,
     createdAt:
       plain.createdAt instanceof Date
         ? plain.createdAt.toISOString()
@@ -106,7 +130,11 @@ function normalizeBookingRecord(doc) {
         ? plain.updatedAt.toISOString()
         : plain.updatedAt,
     statusHistory: (plain.statusHistory || []).map((entry) => ({
-      ...entry,
+      previousStatus: entry.previousStatus ?? null,
+      status: entry.status,
+      changedBy: entry.changedBy,
+      changedByRole: entry.changedByRole,
+      note: entry.note || '',
       timestamp:
         entry.timestamp instanceof Date
           ? entry.timestamp.toISOString()
@@ -138,11 +166,37 @@ async function generateNextTrackingId() {
 }
 
 export const BookingModel = {
+  async findByIdempotencyKey(customerId, idempotencyKey) {
+    await connectDB();
+    const cleanKey = String(idempotencyKey || '').trim();
+    if (!cleanKey) return null;
+
+    if (isMongoConnected()) {
+      const doc = await Booking.findOne({ customerId, idempotencyKey: cleanKey });
+      return normalizeBookingRecord(doc);
+    }
+
+    const match = getBookingsCollection().find(
+      (b) => b.customerId === customerId && b.idempotencyKey === cleanKey
+    );
+    return normalizeBookingRecord(match);
+  },
+
   async create(data) {
     await connectDB();
+    const cleanIdemKey = String(data.idempotencyKey || '').trim() || undefined;
+
+    if (cleanIdemKey) {
+      const existing = await this.findByIdempotencyKey(data.customerId, cleanIdemKey);
+      if (existing) {
+        return { ...existing, _idempotentReplay: true };
+      }
+    }
+
     const trackingId = await generateNextTrackingId();
     const initialHistory = [
       {
+        previousStatus: null,
         status: 'Requested',
         changedBy: data.customerId,
         changedByRole: 'Customer',
@@ -152,20 +206,36 @@ export const BookingModel = {
     ];
 
     if (isMongoConnected()) {
-      const doc = await Booking.create({
-        ...data,
-        trackingId,
-        status: 'Requested',
-        statusHistory: initialHistory
-      });
-      return normalizeBookingRecord(doc);
+      try {
+        const doc = await Booking.create({
+          ...data,
+          idempotencyKey: cleanIdemKey,
+          trackingId,
+          paymentStatus: data.paymentStatus || 'Unpaid',
+          paymentTransactionId: data.paymentTransactionId || '',
+          paidAt: data.paidAt || null,
+          status: 'Requested',
+          statusHistory: initialHistory
+        });
+        return normalizeBookingRecord(doc);
+      } catch (err) {
+        if (err.code === 11000 && cleanIdemKey) {
+          const dup = await this.findByIdempotencyKey(data.customerId, cleanIdemKey);
+          if (dup) return { ...dup, _idempotentReplay: true };
+        }
+        throw err;
+      }
     }
 
     const now = new Date().toISOString();
     const booking = {
       id: crypto.randomUUID(),
       ...data,
+      ...(cleanIdemKey ? { idempotencyKey: cleanIdemKey } : {}),
       trackingId,
+      paymentStatus: data.paymentStatus || 'Unpaid',
+      paymentTransactionId: data.paymentTransactionId || '',
+      paidAt: data.paidAt || null,
       status: 'Requested',
       rejectionReason: '',
       cancellationReason: '',
@@ -244,21 +314,58 @@ export const BookingModel = {
       .map((b) => normalizeBookingRecord(b));
   },
 
-  async appendStatusTransition(
-    bookingId,
-    { nextStatus, changedBy, changedByRole, note = '', extraFields = {} }
-  ) {
+  async updatePaymentStatus(bookingId, { paymentStatus, paymentTransactionId, paidAt }) {
     await connectDB();
-    const historyEntry = {
-      status: nextStatus,
-      changedBy,
-      changedByRole,
-      note,
-      timestamp: new Date()
-    };
+    if (!BOOKING_PAYMENT_STATUSES.includes(paymentStatus)) return null;
 
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(bookingId)) return null;
+      const doc = await Booking.findByIdAndUpdate(
+        bookingId,
+        {
+          $set: {
+            paymentStatus,
+            ...(paymentTransactionId !== undefined ? { paymentTransactionId } : {}),
+            ...(paidAt !== undefined ? { paidAt } : {})
+          }
+        },
+        { new: true }
+      );
+      return normalizeBookingRecord(doc);
+    }
+
+    const bookings = getBookingsCollection();
+    const idx = bookings.findIndex((b) => b.id === bookingId);
+    if (idx === -1) return null;
+    bookings[idx] = {
+      ...bookings[idx],
+      paymentStatus,
+      ...(paymentTransactionId !== undefined ? { paymentTransactionId } : {}),
+      ...(paidAt !== undefined ? { paidAt } : {}),
+      updatedAt: new Date().toISOString()
+    };
+    await schedulePersist();
+    return normalizeBookingRecord(bookings[idx]);
+  },
+
+  async appendStatusTransition(
+    bookingId,
+    { previousStatus = null, nextStatus, changedBy, changedByRole, note = '', extraFields = {} }
+  ) {
+    await connectDB();
+
+    if (isMongoConnected()) {
+      if (!mongoose.Types.ObjectId.isValid(bookingId)) return null;
+      const current = await Booking.findById(bookingId);
+      if (!current) return null;
+      const historyEntry = {
+        previousStatus: previousStatus ?? current.status,
+        status: nextStatus,
+        changedBy,
+        changedByRole,
+        note,
+        timestamp: new Date()
+      };
       const doc = await Booking.findByIdAndUpdate(
         bookingId,
         {
@@ -281,18 +388,20 @@ export const BookingModel = {
 
     const now = new Date().toISOString();
     const existing = bookings[idx];
+    const historyEntry = {
+      previousStatus: previousStatus ?? existing.status,
+      status: nextStatus,
+      changedBy,
+      changedByRole,
+      note,
+      timestamp: now
+    };
     const updated = {
       ...existing,
       ...extraFields,
       status: nextStatus,
       updatedAt: now,
-      statusHistory: [
-        ...(existing.statusHistory || []),
-        {
-          ...historyEntry,
-          timestamp: now
-        }
-      ]
+      statusHistory: [...(existing.statusHistory || []), historyEntry]
     };
     bookings[idx] = updated;
     await schedulePersist();

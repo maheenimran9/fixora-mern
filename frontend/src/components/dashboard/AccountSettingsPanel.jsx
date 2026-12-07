@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { User, Lock, CheckCircle2, HelpCircle, ShieldCheck, Mail } from 'lucide-react';
+import { User, Lock, CheckCircle2, HelpCircle, ShieldCheck, Mail, Camera } from 'lucide-react';
 import { authService } from '../../services/authService';
+import { resolveApiUrl } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 
 export const AccountSettingsPanel = ({ mode = 'settings' }) => {
@@ -12,10 +13,12 @@ export const AccountSettingsPanel = ({ mode = 'settings' }) => {
     city: '',
     area: '',
     businessName: '',
-    serviceCategory: ''
+    serviceCategory: '',
+    yearsExperience: ''
   });
   const [profileFeedback, setProfileFeedback] = useState({ type: '', text: '' });
   const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   const [pwForm, setPwForm] = useState({
     currentPassword: '',
@@ -33,9 +36,40 @@ export const AccountSettingsPanel = ({ mode = 'settings' }) => {
       city: user.city || '',
       area: user.area || '',
       businessName: user.businessName || '',
-      serviceCategory: user.serviceCategory || ''
+      serviceCategory: user.serviceCategory || '',
+      yearsExperience:
+        user.yearsExperience !== undefined && user.yearsExperience !== null
+          ? String(user.yearsExperience)
+          : ''
     });
   }, [user]);
+
+  const handleAvatarChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setProfileFeedback({
+        type: 'error',
+        text: 'Profile image must be under 2 MB (JPG, PNG, or WebP).'
+      });
+      return;
+    }
+    setUploadingAvatar(true);
+    setProfileFeedback({ type: '', text: '' });
+    try {
+      await authService.uploadAvatar(file);
+      await reloadUser();
+      setProfileFeedback({ type: 'success', text: 'Profile photo updated.' });
+    } catch (err) {
+      setProfileFeedback({
+        type: 'error',
+        text: err.message || 'Could not upload profile photo.'
+      });
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -51,6 +85,9 @@ export const AccountSettingsPanel = ({ mode = 'settings' }) => {
       if (user?.role === 'Provider') {
         payload.businessName = profileForm.businessName.trim();
         payload.serviceCategory = profileForm.serviceCategory.trim();
+        if (profileForm.yearsExperience !== '') {
+          payload.yearsExperience = Math.max(0, Number(profileForm.yearsExperience) || 0);
+        }
       }
       const res = await authService.updateProfile(payload);
       await reloadUser();
@@ -128,10 +165,10 @@ export const AccountSettingsPanel = ({ mode = 'settings' }) => {
                 Every booking automatically generates a 1:1 unique QR receipt with an unguessable tracking link. Customers and providers can share or print the pass so anyone with the QR can view live status transitions without seeing personal addresses, phone numbers, or payment records.
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-[#F6F7F9] border border-[#EAECEF]">
-              <div className="font-bold text-slate-900">Real-Time Status Workflow</div>
+            <div className="p-4 rounded-xl bg-[#f4f6f5] border border-[#e6eae8]">
+              <div className="font-bold text-slate-900">Booking Lifecycle &amp; Sahulat Wallet</div>
               <p className="text-slate-600 mt-1 leading-relaxed">
-                Bookings flow sequentially from Requested → Accepted → On the way → In Progress → Completed. Completing a booking automatically records an idempotent simulated settlement receipt.
+                Bookings transition sequentially from Requested → Accepted → On the way → In Progress → Completed with a full status timeline. Customers can pay instantly using their Sahulat Wallet with duplicate-payment protection, automatic refunds on cancellation, and 90% provider payout settlement upon completion.
               </p>
             </div>
             <div className="p-4 rounded-xl bg-[#F6F7F9] border border-[#EAECEF]">
@@ -195,6 +232,39 @@ export const AccountSettingsPanel = ({ mode = 'settings' }) => {
             {profileFeedback.text}
           </div>
         )}
+
+        <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-[#f4f6f5] border border-[#e6eae8]">
+          <div className="flex items-center gap-3 min-w-0">
+            {user?.avatarUrl ? (
+              <img
+                src={resolveApiUrl(user.avatarUrl)}
+                alt={user?.name || 'Profile'}
+                className="w-12 h-12 rounded-xl object-cover border border-[#e6eae8] shrink-0"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-xl bg-[#185c37] text-white font-bold text-sm flex items-center justify-center shrink-0">
+                {(user?.name || 'S').slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-900 truncate">{user?.name}</div>
+              <div className="text-[11px] text-slate-500">
+                JPG, PNG, or WebP · max 2 MB
+              </div>
+            </div>
+          </div>
+          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#e6eae8] bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer shrink-0">
+            <Camera className="w-3.5 h-3.5 text-[#185c37]" aria-hidden="true" />
+            <span>{uploadingAvatar ? 'Uploading...' : 'Change Photo'}</span>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleAvatarChange}
+              disabled={uploadingAvatar}
+              className="sr-only"
+            />
+          </label>
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
@@ -264,7 +334,7 @@ export const AccountSettingsPanel = ({ mode = 'settings' }) => {
                   className="w-full px-3 py-2 rounded-xl border border-[#EAECEF] bg-[#F6F7F9] focus:bg-white text-slate-900 focus:outline-hidden focus:border-[#0B6E4F]"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Primary Service Category
                 </label>
@@ -274,7 +344,22 @@ export const AccountSettingsPanel = ({ mode = 'settings' }) => {
                   onChange={(e) =>
                     setProfileForm({ ...profileForm, serviceCategory: e.target.value })
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-[#EAECEF] bg-[#F6F7F9] focus:bg-white text-slate-900 focus:outline-hidden focus:border-[#0B6E4F]"
+                  className="w-full px-3 py-2 rounded-xl border border-[#e6eae8] bg-[#f4f6f5] focus:bg-white text-slate-900 focus:outline-hidden focus:border-[#185c37]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Years of Experience
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={profileForm.yearsExperience}
+                  onChange={(e) =>
+                    setProfileForm({ ...profileForm, yearsExperience: e.target.value })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#e6eae8] bg-[#f4f6f5] focus:bg-white text-slate-900 focus:outline-hidden focus:border-[#185c37]"
                 />
               </div>
             </>

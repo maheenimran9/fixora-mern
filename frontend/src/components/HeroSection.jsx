@@ -126,7 +126,7 @@ export const HeroSection = ({ onOpenBooking, onNavigate }) => {
                               {service.title}
                             </div>
                             <div className="text-xs text-stone-500 tabular-nums">
-                              Starts at ${service.price} · {service.duration}
+                              Starts at Rs. {Number(service.price || 0).toLocaleString()} · {service.duration}
                             </div>
                           </div>
                           <div className="flex items-center gap-1 text-xs font-semibold text-stone-700 group-hover:text-stone-950 shrink-0 whitespace-nowrap">
@@ -238,7 +238,7 @@ export const HeroSection = ({ onOpenBooking, onNavigate }) => {
                   4.9 / 5
                 </span>
                 <span className="text-stone-400" aria-hidden="true">·</span>
-                <span className="text-stone-600">2,400+ completed home visits · $0 booking fee on visit #1</span>
+                <span className="text-stone-600">2,400+ completed home visits · Rs. 0 booking fee on visit #1</span>
               </div>
             </div>
           </div>
@@ -250,7 +250,7 @@ export const HeroSection = ({ onOpenBooking, onNavigate }) => {
                 {!heroImgFailed ? (
                   <img
                     src={heroProsImg}
-                    alt="Checked Fixora home technicians ready for today's neighborhood visits"
+                    alt="Checked Sahulat home technicians ready for today's neighborhood visits"
                     referrerPolicy="no-referrer"
                     onError={() => setHeroImgFailed(true)}
                     className="w-full h-full object-cover object-top"
@@ -258,7 +258,7 @@ export const HeroSection = ({ onOpenBooking, onNavigate }) => {
                 ) : (
                   <div className="w-full h-full bg-gradient-to-br from-stone-100 to-stone-200 flex flex-col items-center justify-center p-6 text-center">
                     <Wrench className="w-10 h-10 text-stone-500 mb-3" />
-                    <div className="text-sm font-bold text-stone-800">Fixora Neighborhood Pros</div>
+                    <div className="text-sm font-bold text-stone-800">Sahulat Neighborhood Pros</div>
                     <div className="text-xs text-stone-500 mt-1">ID-checked cleaning &amp; repair specialists</div>
                   </div>
                 )}

@@ -12,6 +12,7 @@ function AppShell() {
   const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
   const [bookingServiceId, setBookingServiceId] = useState(undefined);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('all');
+  const [customerRefreshKey, setCustomerRefreshKey] = useState(0);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -88,6 +89,7 @@ function AppShell() {
           onOpenBooking={handleOpenBooking}
           selectedCategoryFilter={selectedCategoryFilter}
           onSelectCategory={setSelectedCategoryFilter}
+          customerRefreshKey={customerRefreshKey}
         />
       </main>
 
@@ -103,6 +105,7 @@ function AppShell() {
         onClose={() => setIsBookingModalOpen(false)}
         initialServiceId={bookingServiceId}
         onNavigate={handleNavigate}
+        onBookingSuccess={() => setCustomerRefreshKey((k) => k + 1)}
       />
     </div>
   );

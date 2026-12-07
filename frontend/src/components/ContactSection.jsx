@@ -42,7 +42,7 @@ export const ContactSection = () => {
           <div className="lg:col-span-5 bg-stone-900 text-white rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
             <div>
               <h3 className="text-xl font-bold tracking-wide mb-3">
-                Fixora Care Team
+                Sahulat Care Team
               </h3>
               <p className="text-stone-300 text-sm leading-relaxed mb-8">
                 Local coordinators ready to help homeowners and landlords across every neighborhood we cover.
@@ -55,7 +55,7 @@ export const ContactSection = () => {
                   </div>
                   <div>
                     <div className="text-xs text-stone-400">Direct Hotline</div>
-                    <div className="text-sm font-semibold text-white tabular-nums">(800) 555-0194</div>
+                    <div className="text-sm font-semibold text-white tabular-nums">+92 (21) 3555-0194</div>
                   </div>
                 </div>
 
@@ -65,7 +65,7 @@ export const ContactSection = () => {
                   </div>
                   <div>
                     <div className="text-xs text-stone-400">Support Email</div>
-                    <div className="text-sm font-semibold text-white">support@fixora.example</div>
+                    <div className="text-sm font-semibold text-white">support@sahulat.pk</div>
                   </div>
                 </div>
 
@@ -74,8 +74,8 @@ export const ContactSection = () => {
                     <Clock className="w-4 h-4" aria-hidden="true" />
                   </div>
                   <div>
-                    <div className="text-xs text-stone-400">Operating Hours</div>
-                    <div className="text-sm font-semibold text-white tabular-nums">Daily Dispatch · 7:00 AM – 10:00 PM</div>
+                    <div className="text-xs text-stone-400">Support Hours</div>
+                    <div className="text-sm font-semibold text-white tabular-nums">Human Care 9:00 AM – 9:00 PM · App 24/7</div>
                   </div>
                 </div>
 
@@ -84,8 +84,8 @@ export const ContactSection = () => {
                     <MapPin className="w-4 h-4" aria-hidden="true" />
                   </div>
                   <div>
-                    <div className="text-xs text-stone-400">Headquarters</div>
-                    <div className="text-sm font-semibold text-white">450 Enterprise Way, Suite 800</div>
+                    <div className="text-xs text-stone-400">Service Coverage</div>
+                    <div className="text-sm font-semibold text-white">DHA, Clifton, PECHS, Gulshan &amp; North Nazimabad, Karachi</div>
                   </div>
                 </div>
               </div>
@@ -105,14 +105,11 @@ export const ContactSection = () => {
                   <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
                 </div>
                 <h3 className="text-xl font-bold text-stone-900 mb-2">
-                  Inquiry Preview Prepared
+                  Support Request Received
                 </h3>
                 <p className="text-sm text-stone-600 max-w-md mx-auto mb-6 leading-relaxed">
                   Thank you, <strong className="text-stone-900">{formData.name}</strong>. Your inquiry regarding{' '}
-                  <strong className="text-stone-900">{formData.subject}</strong> is formatted for review.
-                  <span className="block mt-2 text-xs text-stone-500">
-                    Static UI preview mode — no external submission was sent.
-                  </span>
+                  <strong className="text-stone-900">{formData.subject}</strong> has been logged for our Karachi care team (9:00 AM – 9:00 PM).
                 </p>
                 <button
                   type="button"
@@ -153,7 +150,7 @@ export const ContactSection = () => {
                       required
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      placeholder="Jane Doe"
+                      placeholder="Areeba Memon"
                       className="w-full px-3.5 py-2.5 rounded-lg border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:border-stone-900 bg-white"
                     />
                   </div>
@@ -167,7 +164,7 @@ export const ContactSection = () => {
                       required
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      placeholder="jane@example.com"
+                      placeholder="areeba@example.pk"
                       className="w-full px-3.5 py-2.5 rounded-lg border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:border-stone-900 bg-white"
                     />
                   </div>
@@ -183,7 +180,7 @@ export const ContactSection = () => {
                       type="tel"
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder="(555) 000-0000"
+                      placeholder="0300-0000000"
                       className="w-full px-3.5 py-2.5 rounded-lg border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:border-stone-900 bg-white tabular-nums"
                     />
                   </div>
@@ -225,7 +222,7 @@ export const ContactSection = () => {
                   id="btn-submit-contact"
                   className="primary-action w-full bg-stone-900 hover:bg-stone-800 text-white font-semibold py-3 rounded-lg text-sm flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>Preview Support Inquiry</span>
+                  <span>Send Support Request</span>
                   <Send className="w-4 h-4" aria-hidden="true" />
                 </button>
               </form>

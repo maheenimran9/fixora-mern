@@ -58,14 +58,9 @@ export const ResetPassword = ({ onNavigate }) => {
 
   return (
     <AuthLayout
-      sectionLabel="Reset Password"
-      heading="Choose a new password"
-      subheading={
-        email
-          ? `Set a new password for ${email}. Existing active sessions will be signed out for security.`
-          : 'Create a strong new password for your Sahulat account.'
-      }
-      maxWidthClass="max-w-md"
+      heading="Set new password"
+      subheading={email ? `Account: ${email}` : undefined}
+      maxWidth="max-w-md"
       onNavigate={onNavigate}
     >
       {!hasValidParams && !successMsg ? (
@@ -82,7 +77,7 @@ export const ResetPassword = ({ onNavigate }) => {
           <button
             type="button"
             onClick={() => onNavigate('/forgot-password')}
-            className="primary-action w-full bg-stone-900 hover:bg-stone-800 text-white font-semibold py-3 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
+            className="primary-action w-full bg-emerald-800 hover:bg-emerald-900 text-white font-bold py-3.5 px-6 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
           >
             <span>Request New Reset Link</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -95,21 +90,21 @@ export const ResetPassword = ({ onNavigate }) => {
             id="reset-password-success"
             className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium flex items-start gap-2.5 leading-relaxed"
           >
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-800 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{successMsg}</span>
           </div>
           <button
             type="button"
             id="btn-reset-to-login"
             onClick={() => onNavigate('/login')}
-            className="primary-action w-full bg-stone-900 hover:bg-stone-800 text-white font-semibold py-3 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
+            className="primary-action w-full bg-emerald-800 hover:bg-emerald-900 text-white font-bold py-3.5 px-6 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
           >
-            <span>Continue to Login</span>
+            <span>Continue to Sign In</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           {error && (
             <div
               role="alert"
@@ -126,7 +121,7 @@ export const ResetPassword = ({ onNavigate }) => {
             icon={Lock}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Minimum 8 chars"
+            placeholder="Minimum 8 characters"
             autoComplete="new-password"
             showPasswordToggle
             passwordVisible={showPassword}
@@ -152,7 +147,7 @@ export const ResetPassword = ({ onNavigate }) => {
             type="submit"
             id="btn-reset-submit"
             disabled={isSubmitting}
-            className="primary-action w-full bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-semibold py-3 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
+            className="primary-action w-full bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white font-bold py-3.5 px-6 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
           >
             <span>{isSubmitting ? 'Updating password...' : 'Update Password'}</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />

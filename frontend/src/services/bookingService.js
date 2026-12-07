@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, createIdempotencyKey } from './api';
 
 export const bookingService = {
   async listServices() {
@@ -22,8 +22,41 @@ export const bookingService = {
     return data.providers || [];
   },
 
-  async createBooking(payload) {
-    const { data } = await api.post('/api/bookings', payload);
+  async getPublicProviderProfile(providerId) {
+    const { data } = await api.get(`/api/providers/${encodeURIComponent(providerId)}/public`);
+    return data.provider;
+  },
+
+  async getProviderSlots(providerId, date = '') {
+    const params = date ? { date } : {};
+    const { data } = await api.get(`/api/providers/${encodeURIComponent(providerId)}/slots`, {
+      params
+    });
+    return data;
+  },
+
+  async updateProviderAvailability(payload) {
+    const { data } = await api.patch('/api/providers/availability', payload);
+    return data;
+  },
+
+  async createBooking(payload, idempotencyKey) {
+    const key = idempotencyKey || payload?.idempotencyKey || createIdempotencyKey('book');
+    const { data } = await api.post(
+      '/api/bookings',
+      { ...payload, idempotencyKey: key },
+      { headers: { 'Idempotency-Key': key } }
+    );
+    return data;
+  },
+
+  async payBooking(bookingId, idempotencyKey) {
+    const key = idempotencyKey || createIdempotencyKey(`pay-${bookingId}`);
+    const { data } = await api.post(
+      '/api/wallet/pay',
+      { bookingId, idempotencyKey: key },
+      { headers: { 'Idempotency-Key': key } }
+    );
     return data;
   },
 
@@ -125,16 +158,40 @@ export const bookingService = {
     return data.tracking;
   },
 
-  async getMyWallet({ search = '', status = '', page = 1, limit = 25 } = {}) {
+  async getMyWallet({ search = '', status = '', type = '', page = 1, limit = 25 } = {}) {
     const params = { page, limit };
     if (search) params.search = search;
     if (status && status !== 'All') params.status = status;
+    if (type && type !== 'All') params.type = type;
     const { data } = await api.get('/api/wallet/my', { params });
     return data;
   },
 
-  async topUpWallet(amount) {
-    const { data } = await api.post('/api/wallet/topup', { amount });
+  async topUpWallet(amount, idempotencyKey) {
+    const key = idempotencyKey || createIdempotencyKey('topup');
+    const { data } = await api.post(
+      '/api/wallet/topup',
+      { amount, idempotencyKey: key },
+      { headers: { 'Idempotency-Key': key } }
+    );
+    return data;
+  },
+
+  async createReview(bookingId, { rating, comment = '' }) {
+    const { data } = await api.post(`/api/reviews/${encodeURIComponent(bookingId)}`, {
+      rating,
+      comment
+    });
+    return data;
+  },
+
+  async listMyReviews() {
+    const { data } = await api.get('/api/reviews/my');
+    return data.reviews || [];
+  },
+
+  async listProviderReviews(providerId) {
+    const { data } = await api.get(`/api/reviews/provider/${encodeURIComponent(providerId)}`);
     return data;
   }
 };

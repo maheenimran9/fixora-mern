@@ -3,16 +3,16 @@ import { ShieldCheck, X } from 'lucide-react';
 
 const POLICY_DOCS = {
   terms: {
-    title: 'Terms of Service',
-    body: 'Fixora connects homeowners with independent, background-checked home service specialists, tutors, and physicians. All scope estimates displayed in this interface represent standard starting ranges and are confirmed before work begins.'
+    title: 'Terms & Pricing Policy',
+    body: 'Sahulat connects Karachi households with CNIC-verified service professionals. The app shows a PKR price range upfront and providers confirm the final quote before starting; charging above the confirmed quote is not allowed.'
   },
   privacy: {
-    title: 'Privacy Policy',
-    body: 'This frontend showcase operates locally in your browser without collecting, storing, or transmitting personal account data, payment credentials, or session tokens to external servers.'
+    title: 'Cancellation & Refund Policy',
+    body: 'Cancel or reschedule free up to 2 hours before your slot (PKR 200 late fee applies only to home services). Full refund applies if a provider is a no-show within 60 minutes, returned to your original method in 3–5 working days.'
   },
   guarantee: {
-    title: '30-Day Workmanship Guarantee',
-    body: 'Eligible residential repairs and cleaning checklists completed through Fixora are backed by a 30-day workmanship standard. If an issue arises within the covered scope, a technician re-inspects at no added labor charge.'
+    title: '30-Day Workmanship & Safety',
+    body: 'All Verified providers pass identity checks, and customers may request a female provider where available. Partial refunds up to 50% apply for incomplete work reviewed within 48 hours.'
   }
 };
 
@@ -36,7 +36,7 @@ export const Footer = ({ onOpenBooking, onNavigate }) => {
                   <path d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3zm0 2.84L18 11.2V18h-2v-6H8v6H6v-6.8l6-5.36z" />
                 </svg>
               </span>
-              <span className="font-extrabold text-xl tracking-tight text-white">Fixora</span>
+              <span className="font-extrabold text-xl tracking-tight text-white">Sahulat</span>
             </a>
 
             <p className="text-stone-400 text-sm leading-relaxed max-w-sm">
@@ -130,7 +130,7 @@ export const Footer = ({ onOpenBooking, onNavigate }) => {
               </li>
               <li>
                 <a href="/about" onClick={(e) => go(e, '/about')} className="hover:text-white transition-colors">
-                  Why Fixora &amp; Process
+                  Why Sahulat &amp; Process
                 </a>
               </li>
               <li>
@@ -199,7 +199,7 @@ export const Footer = ({ onOpenBooking, onNavigate }) => {
 
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500 gap-4">
           <div className="tabular-nums">
-            © {new Date().getFullYear()} Fixora. All rights reserved.
+            © {new Date().getFullYear()} Sahulat. All rights reserved.
           </div>
           <div>Dependable residential care &amp; specialist visits</div>
         </div>

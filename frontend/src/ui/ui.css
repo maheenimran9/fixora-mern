@@ -1,0 +1,145 @@
+@import '@fontsource-variable/sora';
+@import '@fontsource-variable/figtree';
+
+/* ---------------------------------------------------------------
+   Sahulat dashboard design system ("Maidan")
+   Cool mist canvas, deep teal-ink sidebar, brand green for actions,
+   turmeric for the one thing that needs attention.
+   Scoped to .ui-root so the public marketing site is untouched.
+---------------------------------------------------------------- */
+@theme {
+  --color-canvas: #edf2f0;
+  --color-panel: #ffffff;
+  --color-ink: #0f1f1e;
+  --color-muted: #5b6b69;
+  --color-faint: #8a9896;
+  --color-line: #d9e3e0;
+  --color-line-soft: #e8eeec;
+  --color-deep: #0b2b2a;
+  --color-deep-2: #123d3a;
+  --color-deep-3: #1b5450;
+  --color-brand: #12805c;
+  --color-brand-700: #0d6a4b;
+  --color-brand-50: #e3f3ec;
+  --color-sun: #f2b01e;
+  --color-sun-600: #c98a00;
+  --color-sun-50: #fff4d6;
+  --color-sky: #2a73b8;
+  --color-sky-50: #e4effa;
+  --color-violet: #6a4bc2;
+  --color-violet-50: #eee9fb;
+  --color-rose: #c2415a;
+  --color-rose-50: #fbe7ec;
+  --font-display: 'Sora Variable', 'Sora', system-ui, sans-serif;
+  --font-ui: 'Figtree Variable', 'Figtree', system-ui, sans-serif;
+}
+
+.ui-root {
+  font-family: var(--font-ui);
+  color: var(--color-ink);
+  background: var(--color-canvas);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'tnum' 1;
+}
+.ui-root h1,
+.ui-root h2,
+.ui-root h3,
+.ui-root .font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+.ui-root .font-mono,
+.ui-root code {
+  font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+}
+
+/* Status pills: one colour per booking state, always with a dot + text */
+.ui-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  background: var(--pill-bg, #eef2f1);
+  color: var(--pill-fg, #34423f);
+}
+.ui-pill::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pill-dot, #8a9896);
+}
+.ui-pill[data-tone='requested'] { --pill-bg: #fff4d6; --pill-fg: #7a5600; --pill-dot: #f2b01e; }
+.ui-pill[data-tone='accepted'] { --pill-bg: #e4effa; --pill-fg: #1b507f; --pill-dot: #2a73b8; }
+.ui-pill[data-tone='onway'] { --pill-bg: #eee9fb; --pill-fg: #46309a; --pill-dot: #6a4bc2; }
+.ui-pill[data-tone='progress'] { --pill-bg: #dff3f1; --pill-fg: #0b5b57; --pill-dot: #139089; }
+.ui-pill[data-tone='done'] { --pill-bg: #e3f3ec; --pill-fg: #0d6a4b; --pill-dot: #12805c; }
+.ui-pill[data-tone='cancelled'] { --pill-bg: #fbe7ec; --pill-fg: #8d2640; --pill-dot: #c2415a; }
+.ui-pill[data-tone='neutral'] { --pill-bg: #eef2f1; --pill-fg: #34423f; --pill-dot: #8a9896; }
+
+.ui-focus:focus-visible,
+.ui-root button:focus-visible,
+.ui-root a:focus-visible,
+.ui-root input:focus-visible,
+.ui-root select:focus-visible,
+.ui-root textarea:focus-visible {
+  outline: 2px solid var(--color-sun);
+  outline-offset: 2px;
+}
+
+/* Route rail: the booking journey drawn as a transit line */
+.ui-rail {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n, 5), 1fr);
+}
+.ui-rail-step {
+  position: relative;
+  padding-top: 22px;
+  font-size: 12px;
+  color: var(--color-faint);
+  text-align: left;
+}
+.ui-rail-step::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6px;
+  height: 3px;
+  background: var(--color-line);
+}
+.ui-rail-step::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--color-line);
+}
+.ui-rail-step[data-state='done']::before { background: var(--color-brand); }
+.ui-rail-step[data-state='done']::after { background: var(--color-brand); border-color: var(--color-brand); }
+.ui-rail-step[data-state='done'] { color: var(--color-ink); }
+.ui-rail-step[data-state='now']::after { border-color: var(--color-sun); background: var(--color-sun); box-shadow: 0 0 0 5px rgba(242, 176, 30, 0.25); }
+.ui-rail-step[data-state='now'] { color: var(--color-ink); font-weight: 700; }
+.ui-rail-step[data-state='cancelled']::before { background: var(--color-rose); }
+.ui-rail-step[data-state='cancelled']::after { background: var(--color-rose); border-color: var(--color-rose); }
+
+.ui-scroll::-webkit-scrollbar { height: 8px; width: 8px; }
+.ui-scroll::-webkit-scrollbar-thumb { background: #c5d3cf; border-radius: 8px; }
+
+@keyframes ui-pulse { 0%,100% { opacity: 1 } 50% { opacity: .45 } }
+.ui-live-dot { animation: ui-pulse 1.8s ease-in-out infinite; }
+@keyframes ui-sheet-in { from { transform: translateY(8px); opacity: 0 } to { transform: none; opacity: 1 } }
+.ui-sheet { animation: ui-sheet-in 160ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .ui-live-dot, .ui-sheet { animation: none; }
+}

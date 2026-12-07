@@ -4,11 +4,20 @@ import {
   connectDB,
   isMongoConnected,
   getUsersCollection,
-  schedulePersist
+  schedulePersist,
+  runWithWalletLock
 } from '../config/db.js';
 
 export const USER_ROLES = ['Customer', 'Provider', 'Admin'];
 export const APPROVAL_STATUSES = ['Not Applicable', 'Pending', 'Approved', 'Rejected'];
+export const INITIAL_CUSTOMER_DEMO_WALLET = 6000;
+export const STANDARD_AVAILABILITY_SLOTS = [
+  '08:00 AM - 10:00 AM',
+  '10:00 AM - 12:00 PM',
+  '01:00 PM - 03:00 PM',
+  '03:00 PM - 05:00 PM',
+  '05:00 PM - 07:00 PM'
+];
 
 const refreshTokenSubSchema = new mongoose.Schema(
   {
@@ -29,6 +38,22 @@ const verificationDocSubSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const verificationHistorySubSchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: ['UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED'],
+      required: true
+    },
+    actorId: { type: String, default: '' },
+    actorName: { type: String, default: '' },
+    actorRole: { type: String, default: 'System' },
+    note: { type: String, default: '' },
+    timestamp: { type: Date, default: Date.now }
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
@@ -41,6 +66,7 @@ const userSchema = new mongoose.Schema(
     },
     phone: { type: String, default: '', trim: true },
     password: { type: String, required: true },
+    avatarUrl: { type: String, default: '', trim: true },
     role: {
       type: String,
       enum: USER_ROLES,
@@ -52,8 +78,10 @@ const userSchema = new mongoose.Schema(
     businessName: { type: String, default: '', trim: true },
     serviceCategory: { type: String, default: '', trim: true },
     shortDescription: { type: String, default: '', trim: true },
+    yearsExperience: { type: String, default: '', trim: true },
     documentReference: { type: String, default: '', trim: true },
     verificationDocuments: { type: [verificationDocSubSchema], default: [] },
+    verificationHistory: { type: [verificationHistorySubSchema], default: [] },
     approvalStatus: {
       type: String,
       enum: APPROVAL_STATUSES,
@@ -84,6 +112,12 @@ const userSchema = new mongoose.Schema(
       type: [String],
       default: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
     },
+    availabilitySlots: {
+      type: [String],
+      default: STANDARD_AVAILABILITY_SLOTS
+    },
+    averageRating: { type: Number, default: 0, min: 0, max: 5 },
+    totalReviews: { type: Number, default: 0, min: 0 },
     walletBalance: { type: Number, default: 0, min: 0 },
     // Account & session fields
     isActive: { type: Boolean, default: true },
@@ -115,6 +149,17 @@ function normalizeUserRecord(doc) {
           ? docItem.uploadedAt.toISOString()
           : docItem.uploadedAt || null
     })),
+    verificationHistory: (plain.verificationHistory || []).map((entry) => ({
+      status: entry.status,
+      actorId: entry.actorId || '',
+      actorName: entry.actorName || '',
+      actorRole: entry.actorRole || 'System',
+      note: entry.note || '',
+      timestamp:
+        entry.timestamp instanceof Date
+          ? entry.timestamp.toISOString()
+          : entry.timestamp || null
+    })),
     suspendedAt:
       plain.suspendedAt instanceof Date
         ? plain.suspendedAt.toISOString()
@@ -145,13 +190,23 @@ export function sanitizeUser(user) {
   const approvalStatus = resolveProviderApproval(record);
 
   let verificationStatus = 'Verified';
+  let verificationStage = 'VERIFIED';
   if (record.role === 'Provider') {
-    verificationStatus =
-      approvalStatus === 'Approved'
-        ? 'Verified'
-        : approvalStatus === 'Rejected'
-          ? 'Rejected'
-          : 'Pending Verification';
+    if (approvalStatus === 'Approved') {
+      verificationStatus = 'Verified';
+      verificationStage = 'VERIFIED';
+    } else if (approvalStatus === 'Rejected') {
+      verificationStatus = 'Rejected';
+      verificationStage = 'REJECTED';
+    } else if (!record.isEmailVerified) {
+      verificationStatus = 'Pending Verification';
+      verificationStage = 'UNVERIFIED';
+    } else {
+      verificationStatus = 'Pending Verification';
+      verificationStage = 'PENDING';
+    }
+  } else if (!record.isEmailVerified && record.role !== 'Admin') {
+    verificationStage = 'UNVERIFIED';
   }
 
   return {
@@ -159,25 +214,35 @@ export function sanitizeUser(user) {
     name: record.name,
     email: record.email,
     phone: record.phone || '',
+    avatarUrl: record.avatarUrl || '',
     role: record.role,
     city: record.city || '',
     area: record.area || '',
     businessName: record.businessName || '',
     serviceCategory: record.serviceCategory || '',
     shortDescription: record.shortDescription || '',
+    yearsExperience: record.yearsExperience || '',
     documentReference: record.documentReference || '',
     verificationDocuments: record.verificationDocuments || [],
+    verificationHistory: record.verificationHistory || [],
     isEmailVerified: Boolean(record.isEmailVerified),
     approvalStatus,
     rejectionReason: record.rejectionReason || '',
     reviewedAt: record.reviewedAt || null,
     isVerified: record.role === 'Provider' ? approvalStatus === 'Approved' : Boolean(record.isEmailVerified),
     verificationStatus,
+    verificationStage,
     isAvailable: record.isAvailable !== false,
     workingHours: record.workingHours || '09:00 AM - 08:00 PM',
     availabilityDays: Array.isArray(record.availabilityDays)
       ? record.availabilityDays
       : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+    availabilitySlots:
+      Array.isArray(record.availabilitySlots) && record.availabilitySlots.length > 0
+        ? record.availabilitySlots
+        : STANDARD_AVAILABILITY_SLOTS,
+    averageRating: Number(record.averageRating) || 0,
+    totalReviews: Number(record.totalReviews) || 0,
     walletBalance: Number(record.walletBalance) || 0,
     isActive: record.isActive !== false,
     suspendedAt: record.suspendedAt || null,
@@ -467,9 +532,28 @@ export const UserModel = {
     }
 
     const isProvider = data.role === 'Provider';
+    const isCustomer = data.role === 'Customer';
     const approvalStatus = isProvider ? 'Pending' : 'Not Applicable';
     const isVerified = isProvider ? false : Boolean(data.isEmailVerified);
     const verificationStatus = isProvider ? 'Pending Verification' : 'Verified';
+    const initialWalletBalance =
+      typeof data.walletBalance === 'number'
+        ? Math.max(0, Math.round(data.walletBalance))
+        : isCustomer
+          ? INITIAL_CUSTOMER_DEMO_WALLET
+          : 0;
+    const initialVerificationHistory = isProvider
+      ? [
+          {
+            status: data.isEmailVerified ? 'PENDING' : 'UNVERIFIED',
+            actorId: '',
+            actorName: String(data.name || '').trim(),
+            actorRole: 'Provider',
+            note: 'Initial verification application submitted.',
+            timestamp: new Date().toISOString()
+          }
+        ]
+      : [];
 
     if (isMongoConnected()) {
       const existing = await User.findOne({ email });
@@ -487,6 +571,7 @@ export const UserModel = {
         name: String(data.name || '').trim(),
         email,
         phone: String(data.phone || '').trim(),
+        avatarUrl: String(data.avatarUrl || '').trim(),
         password: data.password,
         role: data.role,
         city: String(data.city || '').trim(),
@@ -494,8 +579,10 @@ export const UserModel = {
         businessName: String(data.businessName || '').trim(),
         serviceCategory: String(data.serviceCategory || '').trim(),
         shortDescription: String(data.shortDescription || '').trim(),
+        yearsExperience: String(data.yearsExperience || '').trim(),
         documentReference: String(data.documentReference || '').trim(),
         verificationDocuments: verificationDocs,
+        verificationHistory: initialVerificationHistory,
         approvalStatus,
         rejectionReason: '',
         reviewedAt: null,
@@ -512,7 +599,10 @@ export const UserModel = {
         isAvailable: true,
         workingHours: '09:00 AM - 08:00 PM',
         availabilityDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-        walletBalance: 0,
+        availabilitySlots: STANDARD_AVAILABILITY_SLOTS,
+        averageRating: 0,
+        totalReviews: 0,
+        walletBalance: initialWalletBalance,
         isActive: true,
         suspendedAt: null,
         suspensionReason: '',
@@ -537,6 +627,7 @@ export const UserModel = {
       name: String(data.name || '').trim(),
       email,
       phone: String(data.phone || '').trim(),
+      avatarUrl: String(data.avatarUrl || '').trim(),
       password: data.password,
       role: data.role,
       city: String(data.city || '').trim(),
@@ -544,8 +635,10 @@ export const UserModel = {
       businessName: String(data.businessName || '').trim(),
       serviceCategory: String(data.serviceCategory || '').trim(),
       shortDescription: String(data.shortDescription || '').trim(),
+      yearsExperience: String(data.yearsExperience || '').trim(),
       documentReference: String(data.documentReference || '').trim(),
       verificationDocuments: verificationDocs,
+      verificationHistory: initialVerificationHistory,
       approvalStatus,
       rejectionReason: '',
       reviewedAt: null,
@@ -562,7 +655,10 @@ export const UserModel = {
       isAvailable: true,
       workingHours: '09:00 AM - 08:00 PM',
       availabilityDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-      walletBalance: 0,
+      availabilitySlots: STANDARD_AVAILABILITY_SLOTS,
+      averageRating: 0,
+      totalReviews: 0,
+      walletBalance: initialWalletBalance,
       isActive: true,
       suspendedAt: null,
       suspensionReason: '',
@@ -611,6 +707,161 @@ export const UserModel = {
     users.splice(idx, 1);
     await schedulePersist();
     return true;
+  },
+
+  async appendVerificationHistory(userId, entry) {
+    await connectDB();
+    const record = {
+      status: entry.status,
+      actorId: String(entry.actorId || ''),
+      actorName: String(entry.actorName || ''),
+      actorRole: String(entry.actorRole || 'System'),
+      note: String(entry.note || '').trim(),
+      timestamp: new Date()
+    };
+
+    if (isMongoConnected()) {
+      if (!mongoose.Types.ObjectId.isValid(userId)) return null;
+      const doc = await User.findByIdAndUpdate(
+        userId,
+        { $push: { verificationHistory: record } },
+        { new: true }
+      );
+      return normalizeUserRecord(doc);
+    }
+
+    const users = getUsersCollection();
+    const idx = users.findIndex((u) => u.id === userId);
+    if (idx === -1) return null;
+    const prev = Array.isArray(users[idx].verificationHistory)
+      ? users[idx].verificationHistory
+      : [];
+    users[idx].verificationHistory = [
+      ...prev,
+      { ...record, timestamp: record.timestamp.toISOString() }
+    ];
+    await schedulePersist();
+    return users[idx];
+  },
+
+  /**
+   * Atomically deduct `amount` from user's wallet ONLY if walletBalance >= amount.
+   * Uses conditional $gte $inc in MongoDB and a serialized async lock in local store mode.
+   */
+  async debitWalletAtomic(userId, amount) {
+    const safeAmount = Math.round(Number(amount) || 0);
+    if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+      return { ok: false, reason: 'INVALID_AMOUNT', currentBalance: 0 };
+    }
+
+    await connectDB();
+
+    if (isMongoConnected()) {
+      if (!mongoose.Types.ObjectId.isValid(userId)) {
+        return { ok: false, reason: 'USER_NOT_FOUND', currentBalance: 0 };
+      }
+      const updated = await User.findOneAndUpdate(
+        { _id: userId, walletBalance: { $gte: safeAmount } },
+        { $inc: { walletBalance: -safeAmount } },
+        { new: true }
+      );
+      if (!updated) {
+        const current = await User.findById(userId).select('walletBalance');
+        if (!current) {
+          return { ok: false, reason: 'USER_NOT_FOUND', currentBalance: 0 };
+        }
+        return {
+          ok: false,
+          reason: 'INSUFFICIENT_BALANCE',
+          currentBalance: Number(current.walletBalance) || 0
+        };
+      }
+      const newBalance = Number(updated.walletBalance) || 0;
+      return {
+        ok: true,
+        previousBalance: newBalance + safeAmount,
+        newBalance,
+        user: normalizeUserRecord(updated)
+      };
+    }
+
+    return runWithWalletLock(async () => {
+      await connectDB();
+      const users = getUsersCollection();
+      const idx = users.findIndex((u) => u.id === userId);
+      if (idx === -1) {
+        return { ok: false, reason: 'USER_NOT_FOUND', currentBalance: 0 };
+      }
+      const previousBalance = Math.round(Number(users[idx].walletBalance) || 0);
+      if (previousBalance < safeAmount) {
+        return {
+          ok: false,
+          reason: 'INSUFFICIENT_BALANCE',
+          currentBalance: previousBalance
+        };
+      }
+      const newBalance = previousBalance - safeAmount;
+      users[idx] = { ...users[idx], walletBalance: newBalance };
+      await schedulePersist();
+      return {
+        ok: true,
+        previousBalance,
+        newBalance,
+        user: users[idx]
+      };
+    });
+  },
+
+  /**
+   * Atomically credit `amount` to user's wallet.
+   */
+  async creditWalletAtomic(userId, amount) {
+    const safeAmount = Math.round(Number(amount) || 0);
+    if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+      return { ok: false, reason: 'INVALID_AMOUNT', currentBalance: 0 };
+    }
+
+    await connectDB();
+
+    if (isMongoConnected()) {
+      if (!mongoose.Types.ObjectId.isValid(userId)) {
+        return { ok: false, reason: 'USER_NOT_FOUND', currentBalance: 0 };
+      }
+      const updated = await User.findByIdAndUpdate(
+        userId,
+        { $inc: { walletBalance: safeAmount } },
+        { new: true }
+      );
+      if (!updated) {
+        return { ok: false, reason: 'USER_NOT_FOUND', currentBalance: 0 };
+      }
+      const newBalance = Number(updated.walletBalance) || 0;
+      return {
+        ok: true,
+        previousBalance: Math.max(0, newBalance - safeAmount),
+        newBalance,
+        user: normalizeUserRecord(updated)
+      };
+    }
+
+    return runWithWalletLock(async () => {
+      await connectDB();
+      const users = getUsersCollection();
+      const idx = users.findIndex((u) => u.id === userId);
+      if (idx === -1) {
+        return { ok: false, reason: 'USER_NOT_FOUND', currentBalance: 0 };
+      }
+      const previousBalance = Math.round(Number(users[idx].walletBalance) || 0);
+      const newBalance = previousBalance + safeAmount;
+      users[idx] = { ...users[idx], walletBalance: newBalance };
+      await schedulePersist();
+      return {
+        ok: true,
+        previousBalance,
+        newBalance,
+        user: users[idx]
+      };
+    });
   },
 
   async addRefreshToken(userId, tokenHash, expiresAt) {

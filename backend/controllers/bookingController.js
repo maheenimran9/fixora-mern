@@ -1,7 +1,22 @@
 import fs from 'node:fs';
 import { bookingService } from '../services/bookingService.js';
 import { NotificationModel } from '../models/Notification.js';
-import { resolveSafeUploadPath } from '../middleware/upload.js';
+import { ensureUploadOnDisk } from '../middleware/upload.js';
+
+function getRequestOrigin(req) {
+  return (
+    req.headers.origin ||
+    `${req.headers['x-forwarded-proto'] || req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host}`
+  );
+}
+
+function extractIdempotencyKey(req) {
+  return String(
+    req.headers['idempotency-key'] ||
+      req.body?.idempotencyKey ||
+      ''
+  ).trim();
+}
 
 export const bookingController = {
   async listServices(_req, res, next) {
@@ -17,10 +32,10 @@ export const bookingController = {
     }
   },
 
-  streamServiceImage(req, res, next) {
+  async streamServiceImage(req, res, next) {
     try {
-      const filePath = resolveSafeUploadPath('services', req.params.filename);
-      if (!filePath || !fs.existsSync(filePath)) {
+      const filePath = await ensureUploadOnDisk('services', req.params.filename);
+      if (!filePath) {
         return res.status(404).json({
           success: false,
           message: 'Service image not found.'
@@ -48,16 +63,89 @@ export const bookingController = {
     }
   },
 
+  async getPublicProviderProfile(req, res, next) {
+    try {
+      const provider = await bookingService.getPublicProviderProfile(req.params.id);
+      return res.status(200).json({
+        success: true,
+        provider
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
   async createBooking(req, res, next) {
     try {
-      const booking = await bookingService.createBooking({
+      const result = await bookingService.createBooking({
         customer: req.user,
-        payload: req.body
+        payload: req.body,
+        idempotencyKey: extractIdempotencyKey(req)
       });
-      return res.status(201).json({
+      return res.status(result.idempotentReplay ? 200 : 201).json({
         success: true,
-        message: `Booking ${booking.trackingId} created and sent to provider.`,
-        booking
+        idempotentReplay: Boolean(result.idempotentReplay),
+        message: result.idempotentReplay
+          ? `Booking ${result.booking.trackingId} was already submitted (duplicate prevented).`
+          : result.booking.paymentStatus === 'Paid'
+            ? `Booking ${result.booking.trackingId} created and paid via Sahulat Wallet.`
+            : `Booking ${result.booking.trackingId} created and sent to provider.`,
+        booking: result.booking,
+        transaction: result.transaction,
+        walletBalance: result.walletBalance
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  async payBooking(req, res, next) {
+    try {
+      const result = await bookingService.payBookingWithWallet({
+        customer: req.user,
+        bookingId: req.params.id,
+        idempotencyKey: extractIdempotencyKey(req)
+      });
+      return res.status(200).json({
+        success: true,
+        idempotentReplay: Boolean(result.idempotentReplay),
+        alreadyPaid: Boolean(result.alreadyPaid),
+        message: result.idempotentReplay
+          ? `Payment for ${result.booking.trackingId} was already confirmed (${result.transaction?.transactionId}). No duplicate deduction occurred.`
+          : `Rs. ${Number(result.transaction?.amount || 0).toLocaleString()} paid from your Sahulat Wallet. Remaining balance: Rs. ${Number(result.walletBalance || 0).toLocaleString()}.`,
+        booking: result.booking,
+        transaction: result.transaction,
+        walletBalance: result.walletBalance
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  async payWalletBooking(req, res, next) {
+    try {
+      const bookingId = req.body?.bookingId;
+      if (!bookingId) {
+        return res.status(400).json({
+          success: false,
+          message: 'bookingId is required to process a wallet payment.'
+        });
+      }
+      const result = await bookingService.payBookingWithWallet({
+        customer: req.user,
+        bookingId,
+        idempotencyKey: extractIdempotencyKey(req)
+      });
+      return res.status(200).json({
+        success: true,
+        idempotentReplay: Boolean(result.idempotentReplay),
+        alreadyPaid: Boolean(result.alreadyPaid),
+        message: result.idempotentReplay
+          ? `Payment for ${result.booking.trackingId} was already confirmed (${result.transaction?.transactionId}). No duplicate deduction occurred.`
+          : `Rs. ${Number(result.transaction?.amount || 0).toLocaleString()} paid from your Sahulat Wallet. Remaining balance: Rs. ${Number(result.walletBalance || 0).toLocaleString()}.`,
+        booking: result.booking,
+        transaction: result.transaction,
+        walletBalance: result.walletBalance
       });
     } catch (err) {
       return next(err);
@@ -151,7 +239,10 @@ export const bookingController = {
       });
       return res.status(200).json({
         success: true,
-        message: `Booking ${booking.trackingId} cancelled.`,
+        message:
+          booking.paymentStatus === 'Refunded'
+            ? `Booking ${booking.trackingId} cancelled and refunded to your Sahulat Wallet.`
+            : `Booking ${booking.trackingId} cancelled.`,
         booking
       });
     } catch (err) {
@@ -203,11 +294,10 @@ export const bookingController = {
 
   async getBookingReceipt(req, res, next) {
     try {
-      const origin = req.headers.origin || `${req.headers['x-forwarded-proto'] || req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host}`;
       const data = await bookingService.getBookingReceipt({
         user: req.user,
         bookingId: req.params.id,
-        originHint: origin
+        originHint: getRequestOrigin(req)
       });
       return res.status(200).json({
         success: true,
@@ -220,10 +310,9 @@ export const bookingController = {
 
   async listMyReceipts(req, res, next) {
     try {
-      const origin = req.headers.origin || `${req.headers['x-forwarded-proto'] || req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host}`;
       const receipts = await bookingService.listMyReceipts({
         user: req.user,
-        originHint: origin
+        originHint: getRequestOrigin(req)
       });
       return res.status(200).json({
         success: true,
@@ -236,12 +325,11 @@ export const bookingController = {
 
   async downloadBookingReceipt(req, res, next) {
     try {
-      const origin = req.headers.origin || `${req.headers['x-forwarded-proto'] || req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host}`;
       const file = await bookingService.downloadBookingReceipt({
         user: req.user,
         bookingId: req.params.id,
         format: req.query?.format || 'svg',
-        originHint: origin
+        originHint: getRequestOrigin(req)
       });
       res.setHeader('Content-Type', file.contentType);
       res.setHeader(
@@ -273,6 +361,7 @@ export const bookingController = {
         user: req.user,
         search: req.query?.search,
         status: req.query?.status,
+        type: req.query?.type,
         page: req.query?.page,
         limit: req.query?.limit
       });
@@ -289,11 +378,87 @@ export const bookingController = {
     try {
       const data = await bookingService.topUpCustomerWallet({
         user: req.user,
-        amount: req.body?.amount
+        amount: req.body?.amount,
+        idempotencyKey: extractIdempotencyKey(req)
       });
       return res.status(200).json({
         success: true,
-        message: `Added PKR ${Number(req.body?.amount || 0).toLocaleString()} to your Sahulat wallet.`,
+        message: data.idempotentReplay
+          ? `Wallet top-up already applied (${data.transaction?.transactionId}).`
+          : `Added Rs. ${Number(data.transaction?.amount || 0).toLocaleString()} to your Sahulat Wallet.`,
+        ...data
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  async getProviderSlots(req, res, next) {
+    try {
+      const data = await bookingService.getProviderSlots({
+        providerId: req.params.id,
+        date: req.query?.date || ''
+      });
+      return res.status(200).json({
+        success: true,
+        ...data
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  async updateProviderAvailability(req, res, next) {
+    try {
+      const user = await bookingService.updateProviderAvailability({
+        provider: req.user,
+        payload: req.body
+      });
+      return res.status(200).json({
+        success: true,
+        message: 'Availability schedule updated.',
+        user
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  async createReview(req, res, next) {
+    try {
+      const data = await bookingService.createReview({
+        customer: req.user,
+        bookingId: req.params.bookingId,
+        rating: req.body?.rating,
+        comment: req.body?.comment
+      });
+      return res.status(201).json({
+        success: true,
+        message: 'Thank you! Your review has been published.',
+        ...data
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  async listMyReviews(req, res, next) {
+    try {
+      const reviews = await bookingService.listMyReviews(req.user);
+      return res.status(200).json({
+        success: true,
+        reviews
+      });
+    } catch (err) {
+      return next(err);
+    }
+  },
+
+  async listProviderReviews(req, res, next) {
+    try {
+      const data = await bookingService.listProviderReviews(req.params.providerId);
+      return res.status(200).json({
+        success: true,
         ...data
       });
     } catch (err) {

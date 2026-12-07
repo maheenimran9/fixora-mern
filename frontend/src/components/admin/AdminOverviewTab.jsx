@@ -1,445 +1,189 @@
-import React from 'react';
-import {
-  Users,
-  Briefcase,
-  ShieldCheck,
-  Clock,
-  CalendarCheck2,
-  CheckCircle2,
-  ArrowUpRight,
-  Layers,
-  Activity,
-  Wallet
-} from 'lucide-react';
-import { PeakBarChart } from '../dashboard/PeakBarChart';
+import React, { useMemo } from 'react';
+import { ClipboardCheck, CreditCard, Hourglass, Users, Briefcase, CalendarCheck2, Banknote, ArrowRight, AlertCircle } from 'lucide-react';
+import { Panel, PageHeader, StatRibbon, Btn, Pill, Empty, Skeleton, DataTable, money, fmtDateTime, timeAgo, cx } from '../../ui/primitives';
+import { AreaChart, HBars, Donut, CHART } from '../../ui/charts';
 
-export const AdminOverviewTab = ({
-  overview,
-  isLoading,
-  error,
-  onRetry,
-  onNavigateTab
-}) => {
-  if (isLoading) {
-    return (
-      <div className="space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="h-28 rounded-2xl bg-white border border-[#EAECEF] animate-pulse" />
-          ))}
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-7 h-72 rounded-2xl bg-white border border-[#EAECEF] animate-pulse" />
-          <div className="lg:col-span-5 h-72 rounded-2xl bg-white border border-[#EAECEF] animate-pulse" />
-        </div>
-      </div>
-    );
-  }
+const STATUS_ORDER = ['Requested', 'Accepted', 'On the way', 'In Progress', 'Completed', 'Cancelled', 'Rejected'];
+const STATUS_COLOR = {
+  Requested: '#F2B01E',
+  Accepted: '#2A73B8',
+  'On the way': '#6A4BC2',
+  'In Progress': '#139089',
+  Completed: '#12805C',
+  Cancelled: '#C2415A',
+  Rejected: '#8D2640'
+};
 
-  if (error) {
-    return (
-      <div className="bg-white rounded-2xl border border-rose-200 p-6 flex items-center justify-between gap-4">
-        <p className="text-xs font-medium text-rose-800">{error}</p>
-        <button
-          type="button"
-          onClick={onRetry}
-          className="px-4 py-2 rounded-xl bg-[#0B6E4F] text-white text-xs font-semibold cursor-pointer"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
+export const AdminOverviewTab = ({ overview, isLoading, error, onRetry, onNavigateTab, adminName }) => {
   const stats = overview?.stats || {};
-  const trends = overview?.charts?.bookingTrends || [];
-  const byCategory = overview?.charts?.bookingsByCategory || [];
-  const statusDist = overview?.charts?.statusDistribution || [];
-  const providerPerf = overview?.charts?.providerPerformance || [];
-  const recentBookings = overview?.recent?.recentBookings || [];
-  const recentApps = overview?.recent?.recentProviderApps || [];
-  const recentActivities = overview?.recent?.recentActivities || [];
-  const latestTransactions = overview?.recent?.latestTransactions || [];
+  const charts = overview?.charts || {};
+  const recent = overview?.recent || {};
 
-  const maxCategory = Math.max(1, ...byCategory.map((c) => c.count || 0));
-  const totalBookingsForDist = Math.max(
-    1,
-    statusDist.reduce((sum, s) => sum + (s.count || 0), 0)
+  const trend = useMemo(
+    () => (charts.bookingTrends || []).map((d) => ({ label: d.label, a: d.bookings, b: d.completed })),
+    [charts.bookingTrends]
   );
+  const statusRows = useMemo(() => {
+    const map = new Map((charts.statusDistribution || []).map((s) => [s.status, s.count]));
+    return STATUS_ORDER.map((s) => ({ status: s, count: map.get(s) || 0 }));
+  }, [charts.statusDistribution]);
+  const totalStatus = statusRows.reduce((s, r) => s + r.count, 0);
 
-  const kpiCards = [
+  const unpaid = (recent.recentBookings || []).filter((b) => b.paymentStatus !== 'Paid' && ['Requested', 'Accepted', 'On the way', 'In Progress'].includes(b.status));
+  const pendingApps = (recent.recentProviderApps || []).filter((p) => p.approvalStatus === 'Pending' || p.verificationStage === 'PENDING');
+
+  if (error && !overview) {
+    return (
+      <Panel>
+        <Empty icon={AlertCircle} title="Could not load the overview" hint={error} action={<Btn variant="primary" onClick={onRetry}>Try again</Btn>} />
+      </Panel>
+    );
+  }
+
+  const attention = [
     {
-      label: 'Total Customers',
-      value: stats.customers ?? 0,
-      sub: `${stats.suspendedUsers || 0} suspended`,
-      icon: Users,
-      tab: 'customers',
-      highlight: false
+      key: 'apps',
+      icon: ClipboardCheck,
+      count: stats.pendingProviders || 0,
+      title: 'Provider applications to review',
+      hint: pendingApps[0] ? `Latest: ${pendingApps[0].businessName || pendingApps[0].name}` : 'Open the queue to check documents.',
+      action: 'Review',
+      tab: 'applications'
     },
     {
-      label: 'Total Providers',
-      value: stats.providers ?? 0,
-      sub: `${stats.rejectedProviders || 0} rejected`,
-      icon: Briefcase,
-      tab: 'providers',
-      highlight: false
+      key: 'requested',
+      icon: Hourglass,
+      count: stats.requestedBookings || 0,
+      title: 'Requests waiting for a provider',
+      hint: 'Customers are waiting for an answer.',
+      action: 'Open bookings',
+      tab: 'bookings'
     },
     {
-      label: 'Verified Providers',
-      value: stats.approvedProviders ?? 0,
-      sub: 'Approved partners',
-      icon: ShieldCheck,
-      tab: 'providers',
-      highlight: true
-    },
-    {
-      label: 'Pending Applications',
-      value: stats.pendingProviders ?? 0,
-      sub: 'Awaiting review',
-      icon: Clock,
-      tab: 'applications',
-      highlight: (stats.pendingProviders ?? 0) > 0
-    },
-    {
-      label: 'Total Bookings',
-      value: stats.totalBookings ?? 0,
-      sub: `${stats.activeBookings ?? 0} active now`,
-      icon: CalendarCheck2,
-      tab: 'bookings',
-      highlight: false
-    },
-    {
-      label: 'Completed Bookings',
-      value: stats.completedBookings ?? 0,
-      sub: `PKR ${Number(stats.simulatedRevenue || 0).toLocaleString()}`,
-      icon: CheckCircle2,
-      tab: 'transactions',
-      highlight: true
+      key: 'unpaid',
+      icon: CreditCard,
+      count: unpaid.length,
+      title: 'Active bookings not paid yet',
+      hint: unpaid[0] ? `${unpaid[0].trackingId} · ${unpaid[0].customerName}` : 'All active bookings are paid.',
+      action: 'Open bookings',
+      tab: 'bookings'
     }
   ];
+  const open = attention.filter((a) => a.count > 0);
 
   return (
-    <div className="space-y-6">
-      {/* 6 Marketplace KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-        {kpiCards.map((card) => {
-          const IconComp = card.icon;
-          return (
-            <button
-              key={card.label}
-              type="button"
-              onClick={() => onNavigateTab(card.tab)}
-              className="text-left bg-white rounded-2xl border border-[#EAECEF] p-4 sm:p-5 hover:border-[#CBEAD8] transition-colors cursor-pointer group shadow-2xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="w-8 h-8 rounded-xl bg-[#EBF7F0] text-[#0B6E4F] flex items-center justify-center shrink-0">
-                  <IconComp className="w-4 h-4" aria-hidden="true" />
+    <div className="space-y-5">
+      <PageHeader
+        title={`Welcome back, ${adminName || 'Admin'}`}
+        subtitle="Here is what needs you today, then how the marketplace is moving."
+      />
+
+      {isLoading ? (
+        <Skeleton className="h-24" />
+      ) : (
+        <StatRibbon
+          items={[
+            { label: 'Bookings', value: stats.totalBookings ?? 0, icon: CalendarCheck2, hint: `${stats.activeBookings ?? 0} active now` },
+            { label: 'Completed', value: stats.completedBookings ?? 0, icon: CalendarCheck2, hint: `${stats.cancelledBookings ?? 0} cancelled` },
+            { label: 'Verified providers', value: stats.approvedProviders ?? 0, icon: Briefcase, hint: `of ${stats.providers ?? 0} registered` },
+            { label: 'Customers', value: stats.customers ?? 0, icon: Users, hint: `${stats.suspendedUsers ?? 0} suspended` },
+            { label: 'Wallet revenue', value: money(stats.simulatedRevenue), icon: Banknote, tone: 'good', hint: 'Paid through Sahulat Wallet' }
+          ]}
+        />
+      )}
+
+      <Panel title="Needs attention" subtitle={open.length ? 'Start here.' : undefined}>
+        {open.length === 0 ? (
+          <Empty icon={ClipboardCheck} title="Nothing is waiting on you" hint="New applications, unanswered requests and unpaid bookings will show up here." />
+        ) : (
+          <ul className="divide-y divide-line-soft">
+            {open.map((a) => (
+              <li key={a.key} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sun-50 text-sun-600"><a.icon size={19} /></span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold"><span className="mr-2 rounded-md bg-sun px-1.5 py-0.5 font-display text-[12px] font-bold text-deep">{a.count}</span>{a.title}</div>
+                  <div className="truncate text-[13px] text-muted">{a.hint}</div>
                 </div>
-                <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#0B6E4F]" />
-              </div>
-              <div className="text-[11px] font-semibold text-slate-500 mt-3 truncate">
-                {card.label}
-              </div>
-              <div
-                className={`text-2xl font-extrabold mt-1 tracking-tight tabular-nums ${
-                  card.highlight ? 'text-[#0B6E4F]' : 'text-slate-900'
-                }`}
-              >
-                {card.value}
-              </div>
-              <div className="text-[11px] text-slate-500 mt-1 truncate tabular-nums">
-                {card.sub}
-              </div>
-            </button>
-          );
-        })}
+                <Btn size="sm" variant="dark" icon={ArrowRight} onClick={() => onNavigateTab(a.tab)}>{a.action}</Btn>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+
+      <Panel title="Booking pipeline" subtitle="Every booking by where it is right now.">
+        {totalStatus === 0 ? (
+          <Empty title="No bookings yet" hint="The pipeline fills in as customers book." />
+        ) : (
+          <>
+            <div className="flex h-3 gap-[2px] overflow-hidden rounded-full" role="img" aria-label="Bookings by status">
+              {statusRows.filter((r) => r.count > 0).map((r) => (
+                <div key={r.status} title={`${r.status}: ${r.count}`} style={{ flex: r.count, background: STATUS_COLOR[r.status] }} />
+              ))}
+            </div>
+            <ul className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2.5 sm:grid-cols-4 lg:grid-cols-7">
+              {statusRows.map((r) => (
+                <li key={r.status} className={cx('text-sm', r.count === 0 && 'opacity-55')}>
+                  <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: STATUS_COLOR[r.status] }} /><span className="text-muted">{r.status}</span></div>
+                  <div className="mt-0.5 font-display text-xl font-semibold">{r.count}</div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Panel>
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <Panel title="Last 14 days" subtitle="Bookings requested and bookings completed, same scale.">
+          {trend.length === 0 || trend.every((d) => !d.a && !d.b) ? (
+            <Empty title="No bookings in the last 14 days" hint="The trend line appears when bookings come in." />
+          ) : (
+            <AreaChart data={trend} series={[{ key: 'a', name: 'Requested', color: CHART.a }, { key: 'b', name: 'Completed', color: CHART.b }]} />
+          )}
+        </Panel>
+        <Panel title="Revenue by service" subtitle="Completed and paid, in rupees.">
+          {(charts.bookingsByCategory || []).length === 0 ? <Empty title="No revenue yet" /> : (
+            <HBars data={charts.bookingsByCategory.map((c) => ({ label: c.category, value: c.revenue || 0 }))} format={money} />
+          )}
+        </Panel>
       </div>
 
-      {/* Main Analytics Row: Booking Trends + Status & Category Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7">
-          <PeakBarChart
-            data={trends}
-            title="Booking Trends"
-            subtitle="14-day live booking requests vs completed settlements"
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Panel title="Where bookings come from" subtitle="By area.">
+          {(charts.bookingsByArea || []).length === 0 ? <Empty title="No area data yet" /> : (
+            <HBars data={charts.bookingsByArea.map((a) => ({ label: a.area, value: a.count }))} color={CHART.b} />
+          )}
+        </Panel>
+        <Panel title="Top providers" subtitle="By completed jobs." flush>
+          <DataTable
+            dense
+            minWidth={380}
+            rows={(charts.providerPerformance || []).slice(0, 5)}
+            rowKey={(p) => p.providerId}
+            empty={<Empty title="No provider activity yet" />}
+            columns={[
+              { key: 'name', label: 'Provider', render: (p) => <div><div className="font-semibold">{p.businessName || p.name}</div><div className="text-xs text-muted">{p.serviceCategory}</div></div> },
+              { key: 'completedBookings', label: 'Done', align: 'right' },
+              { key: 'revenue', label: 'Revenue', align: 'right', render: (p) => money(p.revenue) }
+            ]}
           />
-        </div>
-
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-[#EAECEF] p-5 sm:p-6 shadow-2xs space-y-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Popular Service Categories</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Live breakdown across Sahulat service lines
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('analytics')}
-              className="text-xs font-semibold text-[#0B6E4F] hover:underline cursor-pointer"
-            >
-              Details
-            </button>
-          </div>
-
-          {byCategory.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-500 bg-[#F6F7F9] rounded-xl border border-[#EAECEF]">
-              No category bookings recorded yet.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {byCategory.slice(0, 4).map((item) => {
-                const widthPct = Math.max(8, Math.round((item.count / maxCategory) * 100));
-                return (
-                  <div key={item.category} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-slate-700 truncate pr-2">
-                        {item.category}
-                      </span>
-                      <span className="font-bold text-slate-900 tabular-nums shrink-0">
-                        {item.count}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full bg-[#F6F7F9] rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-[#0B6E4F] rounded-full"
-                        style={{ width: `${widthPct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="pt-4 border-t border-[#EAECEF]">
-            <div className="text-xs font-bold text-slate-800 mb-2.5">Bookings by Status</div>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs tabular-nums">
-              {statusDist.map((st) => (
-                <div key={st.status} className="flex items-center justify-between">
-                  <span className="text-slate-600">{st.status}</span>
-                  <span className="font-bold text-slate-900">
-                    {st.count}{' '}
-                    <span className="text-slate-400 font-normal">
-                      ({Math.round((st.count / totalBookingsForDist) * 100)}%)
-                    </span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        </Panel>
       </div>
 
-      {/* Lower Panels: Recent Bookings, Pending Provider Applications, Activity, Latest Transactions, Provider Performance */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Recent Bookings */}
-        <div className="lg:col-span-6 bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-[#0B6E4F]" aria-hidden="true" />
-              <span>Recent Bookings</span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('bookings')}
-              className="text-xs font-semibold text-[#0B6E4F] hover:underline cursor-pointer"
-            >
-              Manage all
-            </button>
-          </div>
-          {recentBookings.length === 0 ? (
-            <p className="text-xs text-slate-500">No bookings placed yet.</p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {recentBookings.slice(0, 5).map((b) => (
-                <div key={b.id} className="py-2.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 truncate">
-                      <span className="font-mono text-[#0B6E4F] mr-1.5">{b.trackingId}</span>
-                      {b.serviceTitle}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      {b.customerName} → {b.providerBusinessName || b.providerName}
-                    </div>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-md bg-[#EBF7F0] text-[#0B6E4F] text-[11px] font-bold shrink-0">
-                    {b.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Pending Provider Applications */}
-        <div className="lg:col-span-6 bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#0B6E4F]" aria-hidden="true" />
-              <span>Pending Provider Applications</span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('applications')}
-              className="text-xs font-semibold text-[#0B6E4F] hover:underline cursor-pointer"
-            >
-              Review queue
-            </button>
-          </div>
-          {recentApps.length === 0 ? (
-            <p className="text-xs text-slate-500">No provider applications yet.</p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {recentApps.slice(0, 5).map((p) => (
-                <div key={p.id} className="py-2.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 truncate">
-                      {p.businessName || p.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      {p.serviceCategory} · {p.city}
-                    </div>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
-                      p.approvalStatus === 'Approved'
-                        ? 'bg-[#EBF7F0] text-[#0B6E4F]'
-                        : p.approvalStatus === 'Rejected'
-                          ? 'bg-rose-50 text-rose-700'
-                          : 'bg-amber-50 text-amber-800'
-                    }`}
-                  >
-                    {p.approvalStatus}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Latest Transactions */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-[#0B6E4F]" aria-hidden="true" />
-              <span>Latest Transactions</span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('transactions')}
-              className="text-xs font-semibold text-[#0B6E4F] hover:underline cursor-pointer"
-            >
-              Ledger
-            </button>
-          </div>
-          {latestTransactions.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              Completed bookings automatically settle simulated wallet records here.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-100 tabular-nums">
-              {latestTransactions.slice(0, 5).map((t) => (
-                <div key={t.id} className="py-2.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 truncate">
-                      {t.serviceTitle}
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-500 truncate">
-                      {t.trackingId} · {t.receiptNumber}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-xs font-bold text-[#0B6E4F]">
-                      PKR {Number(t.amount || 0).toLocaleString()}
-                    </div>
-                    <div className="text-[10px] text-slate-400">{t.paymentStatus}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Provider Performance */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Briefcase className="w-4 h-4 text-[#0B6E4F]" aria-hidden="true" />
-              <span>Provider Performance</span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('providers')}
-              className="text-xs font-semibold text-[#0B6E4F] hover:underline cursor-pointer"
-            >
-              Directory
-            </button>
-          </div>
-          {providerPerf.length === 0 ? (
-            <p className="text-xs text-slate-500">No active provider stats yet.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 tabular-nums">
-              {providerPerf.slice(0, 5).map((p) => (
-                <div key={p.providerId} className="py-2.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 truncate">
-                      {p.businessName}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      {p.serviceCategory} · {p.city}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-xs font-bold text-slate-900">
-                      {p.completedBookings} done
-                    </div>
-                    <div className="text-[10px] text-[#0B6E4F]">
-                      PKR {Number(p.revenue || 0).toLocaleString()}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Recent Platform Activity */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#0B6E4F]" aria-hidden="true" />
-              <span>Recent Platform Activity</span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('reports')}
-              className="text-xs font-semibold text-[#0B6E4F] hover:underline cursor-pointer"
-            >
-              Audit log
-            </button>
-          </div>
-          {recentActivities.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              Admin actions (approvals, suspensions, QR actions) are logged here.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {recentActivities.slice(0, 5).map((act) => (
-                <div key={act.id} className="py-2.5">
-                  <div className="text-xs font-semibold text-slate-900 truncate">
-                    {act.targetLabel || act.action}
-                  </div>
-                  <div className="text-[11px] text-slate-500 line-clamp-1">{act.details}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
-                    {act.actorName} · {new Date(act.createdAt).toLocaleString()}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      <Panel title="Latest bookings" action={<Btn size="sm" onClick={() => onNavigateTab('bookings')}>See all</Btn>} flush>
+        <DataTable
+          rows={(recent.recentBookings || []).slice(0, 6)}
+          empty={<Empty title="No bookings yet" />}
+          columns={[
+            { key: 'trackingId', label: 'Booking', render: (b) => <span className="font-mono text-[12px] font-semibold text-brand-700">{b.trackingId}</span> },
+            { key: 'serviceTitle', label: 'Service', render: (b) => <div><div className="font-semibold">{b.serviceTitle}</div><div className="text-xs text-muted">{b.customerName} → {b.providerBusinessName || b.providerName}</div></div> },
+            { key: 'status', label: 'Status', render: (b) => <Pill status={b.status} /> },
+            { key: 'paymentStatus', label: 'Payment', render: (b) => <Pill status={b.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid'} /> },
+            { key: 'estimatedPrice', label: 'Amount', align: 'right', render: (b) => money(b.estimatedPrice) },
+            { key: 'createdAt', label: 'When', render: (b) => <span className="text-muted">{timeAgo(b.createdAt)}</span> }
+          ]}
+        />
+      </Panel>
     </div>
   );
 };

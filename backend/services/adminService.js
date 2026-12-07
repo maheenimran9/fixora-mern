@@ -8,8 +8,7 @@ import { ServiceModel } from '../models/Service.js';
 import { WalletTransactionModel } from '../models/WalletTransaction.js';
 import { ActivityLogModel } from '../models/ActivityLog.js';
 import { qrService } from './qrService.js';
-import { resolveSafeUploadPath } from '../middleware/upload.js';
-import { emitToUser, emitToRole } from '../sockets/socketHandler.js';
+import { ensureUploadOnDisk } from '../middleware/upload.js';
 
 function createHttpError(statusCode, message) {
   const err = new Error(message);
@@ -133,6 +132,21 @@ export const adminService = {
       (a, b) => b.count - a.count
     );
 
+    const areaAggMap = new Map();
+    for (const b of allBookings) {
+      const areaLabel = [b.area, b.city].filter(Boolean).join(', ') || b.city || 'Unspecified Area';
+      if (!areaAggMap.has(areaLabel)) {
+        areaAggMap.set(areaLabel, { area: areaLabel, count: 0, completed: 0, revenue: 0 });
+      }
+      const areaEntry = areaAggMap.get(areaLabel);
+      areaEntry.count += 1;
+      if (b.status === 'Completed') {
+        areaEntry.completed += 1;
+        areaEntry.revenue += Number(b.estimatedPrice) || 0;
+      }
+    }
+    const bookingsByArea = Array.from(areaAggMap.values()).sort((a, b) => b.count - a.count);
+
     const statusDistribution = BOOKING_STATUSES.map((status) => ({
       status,
       count: statusCounts[status] || 0
@@ -186,6 +200,7 @@ export const adminService = {
       charts: {
         bookingTrends: trendDays,
         bookingsByCategory,
+        bookingsByArea,
         statusDistribution,
         providerPerformance: topProviders
       },
@@ -272,8 +287,8 @@ export const adminService = {
     if (!docMeta) {
       throw createHttpError(404, 'Verification document not found for this provider.');
     }
-    const filePath = resolveSafeUploadPath('documents', filename);
-    if (!filePath || !fs.existsSync(filePath)) {
+    const filePath = await ensureUploadOnDisk('documents', filename);
+    if (!filePath) {
       throw createHttpError(404, 'Uploaded verification file is no longer available on disk.');
     }
     return { filePath, docMeta };
@@ -366,10 +381,6 @@ export const adminService = {
 
     if (!isActive) {
       await UserModel.clearAllRefreshTokens(raw.id);
-      emitToUser(raw.id, 'session:revoked', {
-        reason: `Account suspended by Admin: ${cleanReason}`,
-        revokedAt: new Date().toISOString()
-      });
     }
 
     await ActivityLogModel.record({
@@ -473,7 +484,6 @@ export const adminService = {
       targetLabel: created.name,
       details: `Created service category "${created.name}".`
     });
-    emitToRole('Admin', 'admin:catalog-updated', { type: 'category', item: created });
     return created;
   },
 
@@ -519,7 +529,6 @@ export const adminService = {
       targetLabel: updated.name,
       details: `Updated category "${updated.name}" (${updated.isActive ? 'Active' : 'Inactive'}).`
     });
-    emitToRole('Admin', 'admin:catalog-updated', { type: 'category', item: updated });
     return updated;
   },
 
@@ -620,7 +629,6 @@ export const adminService = {
       targetLabel: created.title,
       details: `Created service "${created.title}" under "${category.name}" (PKR ${created.price}).`
     });
-    emitToRole('Admin', 'admin:catalog-updated', { type: 'service', item: created });
     return created;
   },
 
@@ -681,7 +689,6 @@ export const adminService = {
       targetLabel: updated.title,
       details: `Updated service "${updated.title}" (${updated.isActive ? 'Active' : 'Inactive'}, PKR ${updated.price}).`
     });
-    emitToRole('Admin', 'admin:catalog-updated', { type: 'service', item: updated });
     return updated;
   },
 
@@ -872,7 +879,7 @@ export const adminService = {
         'Completed Bookings',
         'Cancelled Bookings',
         'Rejected Bookings',
-        'Simulated Revenue (PKR)'
+        'Wallet Revenue (PKR)'
       ];
       const rows = report.providerPerformance.map((p) => [
         p.name,
@@ -1075,7 +1082,6 @@ export const adminService = {
       details: `Regenerated public QR tracking token for ${booking.trackingId} (${updatedReceipt.receiptNumber}).`
     });
 
-    emitToRole('Admin', 'admin:receipt-updated', { receipt: updatedReceipt, bookingId: booking.id });
     return {
       receipt: updatedReceipt,
       booking,
@@ -1107,7 +1113,6 @@ export const adminService = {
       details: `Revoked QR tracking token for ${booking.trackingId}: ${updatedReceipt.revokedReason}`
     });
 
-    emitToRole('Admin', 'admin:receipt-updated', { receipt: updatedReceipt, bookingId: booking.id });
     return {
       receipt: updatedReceipt,
       booking

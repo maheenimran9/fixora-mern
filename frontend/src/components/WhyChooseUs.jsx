@@ -86,11 +86,11 @@ export const WhyChooseUs = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {TRUSTED_PROS.map((pro) => (
               <div
                 key={pro.id}
-                className="flex items-center gap-3.5 p-3.5 rounded-xl bg-[#faf9f6] border border-stone-200/80"
+                className="flex items-center gap-3.5 p-4 rounded-xl bg-[#faf9f6] border border-stone-200/80"
               >
                 <div
                   aria-hidden="true"
@@ -103,7 +103,7 @@ export const WhyChooseUs = () => {
                     {pro.name}
                   </div>
                   <div className="text-xs text-stone-500 truncate">
-                    {pro.specialty}
+                    {pro.specialty} · {pro.areasServed}
                   </div>
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-700 mt-1 tabular-nums">
                     <span className="inline-flex items-center gap-0.5 text-stone-900">
@@ -111,7 +111,7 @@ export const WhyChooseUs = () => {
                       {pro.rating}
                     </span>
                     <span className="text-stone-300" aria-hidden="true">·</span>
-                    <span className="text-stone-500 font-medium">{pro.completedJobs}+ jobs</span>
+                    <span className="text-stone-500 font-medium">{pro.yearsExperience} yrs exp</span>
                   </div>
                 </div>
               </div>

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { BarChart3, Download, Activity } from 'lucide-react';
+import { BarChart3, Download, Activity, FileText } from 'lucide-react';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { adminService } from '../../services/adminService';
 
 export const AdminReportsTab = () => {
@@ -59,6 +61,86 @@ export const AdminReportsTab = () => {
     }
   };
 
+  const handleExportPdf = () => {
+    if (!report) return;
+    setIsExporting('pdf');
+    setError('');
+    try {
+      const doc = new jsPDF();
+      const s = report.summary || {};
+      doc.setFontSize(16);
+      doc.setTextColor(24, 92, 55);
+      doc.text('Sahulat Marketplace Report', 14, 18);
+
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139);
+      const filterLine = [
+        startDate ? `From: ${startDate}` : null,
+        endDate ? `To: ${endDate}` : null,
+        category ? `Category: ${category}` : null,
+        city.trim() ? `City/Area: ${city.trim()}` : null
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      doc.text(
+        `Generated: ${new Date().toLocaleString()}${filterLine ? ` | ${filterLine}` : ''}`,
+        14,
+        24
+      );
+
+      autoTable(doc, {
+        startY: 30,
+        head: [['Metric', 'Value']],
+        body: [
+          ['Filtered Bookings', String(s.totalBookings ?? 0)],
+          ['Completed Bookings', String(s.completedBookings ?? 0)],
+          ['Cancelled / Rejected', String((s.cancelledBookings || 0) + (s.rejectedBookings || 0))],
+          ['Completion Rate', `${s.completionRate ?? 0}%`],
+          ['Wallet Revenue', `PKR ${Number(s.simulatedRevenue || 0).toLocaleString()}`]
+        ],
+        headStyles: { fillColor: [24, 92, 55] },
+        styles: { fontSize: 9 }
+      });
+
+      if ((report.byCategory || []).length > 0) {
+        autoTable(doc, {
+          startY: (doc.lastAutoTable?.finalY || 70) + 8,
+          head: [['Category', 'Bookings', 'Completed', 'Revenue (PKR)']],
+          body: report.byCategory.map((r) => [
+            r.category,
+            String(r.bookingsCount),
+            String(r.completedCount),
+            Number(r.revenue || 0).toLocaleString()
+          ]),
+          headStyles: { fillColor: [24, 92, 55] },
+          styles: { fontSize: 8 }
+        });
+      }
+
+      if ((report.providerPerformance || []).length > 0) {
+        autoTable(doc, {
+          startY: (doc.lastAutoTable?.finalY || 110) + 8,
+          head: [['Provider', 'Category & City', 'Assigned', 'Completed', 'Revenue (PKR)']],
+          body: report.providerPerformance.slice(0, 20).map((p) => [
+            p.businessName,
+            `${p.serviceCategory} - ${p.city}`,
+            String(p.totalBookings),
+            String(p.completedBookings),
+            Number(p.revenue || 0).toLocaleString()
+          ]),
+          headStyles: { fillColor: [24, 92, 55] },
+          styles: { fontSize: 8 }
+        });
+      }
+
+      doc.save(`sahulat-report-${new Date().toISOString().slice(0, 10)}.pdf`);
+    } catch (err) {
+      setError(err.message || 'Failed to generate PDF report.');
+    } finally {
+      setIsExporting('');
+    }
+  };
+
   const summary = report?.summary || {};
 
   return (
@@ -71,7 +153,7 @@ export const AdminReportsTab = () => {
               <span>Marketplace Reports &amp; CSV Export</span>
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              Real-time aggregated analytics across bookings, areas, providers, and simulated settlements.
+              Real-time aggregated analytics across bookings, areas, providers, and wallet settlements.
             </p>
           </div>
 
@@ -105,6 +187,16 @@ export const AdminReportsTab = () => {
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isExporting === 'transactions' ? 'Exporting...' : 'Revenue CSV'}</span>
+            </button>
+            <button
+              type="button"
+              id="btn-export-report-pdf"
+              disabled={Boolean(isExporting) || isLoading || !report}
+              onClick={handleExportPdf}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-800/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isExporting === 'pdf' ? 'Building PDF...' : 'Download PDF'}</span>
             </button>
           </div>
         </div>
@@ -190,7 +282,7 @@ export const AdminReportsTab = () => {
                 </div>
               </div>
               <div className="p-3.5 rounded-lg bg-[#faf9f6] border border-stone-200">
-                <div className="text-stone-500">Simulated Revenue</div>
+                <div className="text-stone-500">Wallet Revenue</div>
                 <div className="text-lg font-extrabold text-emerald-800 mt-1">
                   PKR {Number(summary.simulatedRevenue || 0).toLocaleString()}
                 </div>

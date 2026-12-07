@@ -1,11 +1,11 @@
-import { Router } from 'express';
+import express from 'express';
 import { adminController } from '../controllers/adminController.js';
 import { protect } from '../middleware/protect.js';
 import { authorize } from '../middleware/authorize.js';
 import { adminMutationRateLimiter } from '../middleware/rateLimiter.js';
 import { uploadServiceImage } from '../middleware/upload.js';
 
-const router = Router();
+const router = express.Router();
 
 function optionalServiceImageUpload(req, res, next) {
   const ct = String(req.headers['content-type'] || '').toLowerCase();

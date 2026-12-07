@@ -60,9 +60,14 @@ export async function seedAdminFromEnv() {
     return null;
   }
 
-  const result = await seedAdminAccount({ name, email, password });
-  if (result.created) {
-    console.log(`Initialized initial Admin account in database for ${result.user.email}.`);
+  try {
+    const result = await seedAdminAccount({ name, email, password });
+    if (result.created) {
+      console.log(`Initialized initial Admin account in database for ${result.user.email}.`);
+    }
+    return result;
+  } catch (err) {
+    console.log(`Skipped SUPER_ADMIN env initialization: ${err.message}`);
+    return null;
   }
-  return result;
 }

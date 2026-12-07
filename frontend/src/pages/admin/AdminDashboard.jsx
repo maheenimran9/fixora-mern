@@ -15,12 +15,14 @@ import {
   Settings,
   HelpCircle,
   Download,
-  CheckCheck
+  CheckCheck,
+  Bell as BellIcon
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
-import { useSocket } from '../../hooks/useSocket';
 import { adminService } from '../../services/adminService';
-import { DashboardShell } from '../../components/dashboard/DashboardShell';
+import { Shell } from '../../ui/Shell';
+import { ToastProvider, Btn, Panel, PageHeader, Empty } from '../../ui/primitives';
+import { useLive } from '../../hooks/useLive';
 import { AccountSettingsPanel } from '../../components/dashboard/AccountSettingsPanel';
 import { AdminNotificationDrawer } from '../../components/admin/AdminNotificationDrawer';
 import { AdminOverviewTab } from '../../components/admin/AdminOverviewTab';
@@ -51,7 +53,7 @@ const TAB_TITLES = {
   help: 'Help & Support'
 };
 
-export const AdminDashboard = ({ onNavigate }) => {
+const AdminDashboardInner = ({ onNavigate }) => {
   const { user, logout } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
@@ -65,7 +67,6 @@ export const AdminDashboard = ({ onNavigate }) => {
   const [manualRefreshKey, setManualRefreshKey] = useState(0);
 
   const loadOverviewAndAlerts = useCallback(async () => {
-    setOverviewError('');
     try {
       const [ov, notifRes] = await Promise.all([
         adminService.getOverview(),
@@ -73,37 +74,22 @@ export const AdminDashboard = ({ onNavigate }) => {
       ]);
       setOverview(ov);
       setNotifications(notifRes.notifications || []);
+      setOverviewError('');
     } catch (err) {
       setOverviewError(err.message || 'Unable to load Admin workspace overview.');
+      throw err;
     } finally {
       setIsLoadingOverview(false);
     }
   }, []);
 
-  useEffect(() => {
-    loadOverviewAndAlerts();
-  }, [loadOverviewAndAlerts]);
+  // keeps overview numbers and the bell fresh (6s polling + socket events when available)
+  const live = useLive(loadOverviewAndAlerts, { interval: 6000 });
 
   const handleManualRefresh = useCallback(() => {
-    loadOverviewAndAlerts();
+    live.reload();
     setManualRefreshKey((c) => c + 1);
-  }, [loadOverviewAndAlerts]);
-
-  const handleNewNotification = useCallback((notification) => {
-    if (!notification?.id) return;
-    setNotifications((prev) => {
-      if (prev.some((n) => n.id === notification.id)) return prev;
-      return [notification, ...prev];
-    });
-  }, []);
-
-  useSocket({
-    onNotificationNew: handleNewNotification,
-    onAdminProviderApplied: loadOverviewAndAlerts,
-    onAdminBookingCreated: loadOverviewAndAlerts,
-    onAdminBookingUpdated: loadOverviewAndAlerts,
-    onAdminTransactionCreated: loadOverviewAndAlerts
-  });
+  }, [live]);
 
   if (!user) return null;
 
@@ -135,93 +121,58 @@ export const AdminDashboard = ({ onNavigate }) => {
     }
   };
 
-  const navSections = [
-    {
-      title: 'MAIN MENU',
-      items: [
-        { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-        { id: 'analytics', label: 'Analytics', icon: TrendingUp },
-        {
-          id: 'applications',
-          label: 'Provider Applications',
-          icon: ClipboardCheck,
-          badge: pendingProvidersCount
-        },
-        { id: 'bookings', label: 'Bookings', icon: CalendarCheck2 }
-      ]
-    },
-    {
-      title: 'MANAGEMENT',
-      items: [
-        { id: 'customers', label: 'Customers', icon: Users },
-        { id: 'providers', label: 'Providers', icon: Briefcase },
-        { id: 'services', label: 'Services', icon: Wrench },
-        { id: 'categories', label: 'Categories', icon: Layers },
-        { id: 'transactions', label: 'Transactions', icon: Wallet },
-        { id: 'receipts', label: 'QR Receipts', icon: QrCode },
-        { id: 'reports', label: 'Reports', icon: BarChart3 }
-      ]
-    },
-    {
-      title: 'GENERAL',
-      items: [
-        {
-          id: 'notifications',
-          label: 'Notifications',
-          icon: Bell,
-          badge: unreadCount
-        },
-        { id: 'settings', label: 'Settings', icon: Settings },
-        { id: 'help', label: 'Help & Support', icon: HelpCircle }
-      ]
-    }
+  const nav = [
+    { group: 'Operations', items: [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'applications', label: 'Provider applications', icon: ClipboardCheck, badge: pendingProvidersCount || undefined },
+      { id: 'bookings', label: 'Bookings', icon: CalendarCheck2 },
+      { id: 'analytics', label: 'Analytics', icon: TrendingUp }
+    ] },
+    { group: 'People and catalog', items: [
+      { id: 'customers', label: 'Customers', icon: Users },
+      { id: 'providers', label: 'Providers', icon: Briefcase },
+      { id: 'services', label: 'Services', icon: Wrench },
+      { id: 'categories', label: 'Categories', icon: Layers }
+    ] },
+    { group: 'Money and records', items: [
+      { id: 'transactions', label: 'Transactions', icon: Wallet },
+      { id: 'receipts', label: 'QR receipts', icon: QrCode },
+      { id: 'reports', label: 'Reports', icon: BarChart3 }
+    ] },
+    { group: 'Account', items: [
+      { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount || undefined },
+      { id: 'settings', label: 'Settings', icon: Settings },
+      { id: 'help', label: 'Help and support', icon: HelpCircle }
+    ] }
   ];
-
-  const primaryAction = (
-    <button
-      type="button"
-      onClick={() => adminService.downloadReportCsv({ type: 'bookings' }).catch(() => {})}
-      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-    >
-      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-      <span>Export</span>
-    </button>
-  );
 
   return (
     <>
-      <DashboardShell
-        roleLabel="Super Admin"
+      <Shell
+        brandSub="Super admin"
+        nav={nav}
+        active={activeTab}
+        onSelect={setActiveTab}
         user={user}
-        navSections={navSections}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        userSub="Administrator"
         onLogout={handleLogout}
         onNavigate={onNavigate}
+        unread={unreadCount}
+        onBell={() => setNotifDrawerOpen(true)}
         onRefresh={handleManualRefresh}
-        unreadCount={unreadCount}
-        onBellClick={() => setNotifDrawerOpen(true)}
-        onHelpClick={() => setActiveTab('help')}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder="Search sections or press ⌘K..."
-        breadcrumbTitle={TAB_TITLES[activeTab] || 'Overview'}
-        welcomeTitle={activeTab === 'overview' ? 'Welcome back, Admin' : TAB_TITLES[activeTab]}
-        welcomeSubtitle={
-          activeTab === 'overview'
-            ? 'Monitor and manage your Sahulat marketplace.'
-            : 'Real-time marketplace operations & controls.'
-        }
-        primaryAction={primaryAction}
+        refreshing={live.refreshing}
+        updatedAt={live.updatedAt}
       >
+        <div className="admin-legacy">
         <div key={manualRefreshKey}>
           {activeTab === 'overview' && (
             <AdminOverviewTab
               overview={overview}
               isLoading={isLoadingOverview}
               error={overviewError}
-              onRetry={loadOverviewAndAlerts}
+              onRetry={live.reload}
               onNavigateTab={setActiveTab}
+              adminName={user.name}
             />
           )}
 
@@ -230,20 +181,20 @@ export const AdminDashboard = ({ onNavigate }) => {
           )}
 
           {activeTab === 'applications' && (
-            <AdminProviderAppsTab onDataChanged={loadOverviewAndAlerts} />
+            <AdminProviderAppsTab onDataChanged={live.reload} />
           )}
 
           {activeTab === 'providers' && (
-            <AdminVerifiedProvidersTab onDataChanged={loadOverviewAndAlerts} />
+            <AdminVerifiedProvidersTab onDataChanged={live.reload} />
           )}
 
           {activeTab === 'customers' && (
-            <AdminCustomersTab onDataChanged={loadOverviewAndAlerts} />
+            <AdminCustomersTab onDataChanged={live.reload} />
           )}
 
           {activeTab === 'bookings' && (
             <AdminBookingsTab
-              onDataChanged={loadOverviewAndAlerts}
+              onDataChanged={live.reload}
               onNavigate={onNavigate}
             />
           )}
@@ -251,7 +202,7 @@ export const AdminDashboard = ({ onNavigate }) => {
           {(activeTab === 'services' || activeTab === 'categories') && (
             <AdminCatalogTab
               initialSubTab={activeTab === 'categories' ? 'categories' : 'services'}
-              onDataChanged={loadOverviewAndAlerts}
+              onDataChanged={live.reload}
             />
           )}
 
@@ -320,7 +271,8 @@ export const AdminDashboard = ({ onNavigate }) => {
 
           {activeTab === 'help' && <AccountSettingsPanel mode="help" />}
         </div>
-      </DashboardShell>
+        </div>
+      </Shell>
 
       <AdminNotificationDrawer
         isOpen={notifDrawerOpen}
@@ -332,3 +284,9 @@ export const AdminDashboard = ({ onNavigate }) => {
     </>
   );
 };
+
+export const AdminDashboard = (props) => (
+  <ToastProvider>
+    <AdminDashboardInner {...props} />
+  </ToastProvider>
+);

@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { UserModel, sanitizeUser } from '../models/User.js';
+import { UserModel, sanitizeUser, STANDARD_AVAILABILITY_SLOTS } from '../models/User.js';
 import { NotificationModel } from '../models/Notification.js';
 import { ActivityLogModel } from '../models/ActivityLog.js';
 import { emailService } from './emailService.js';
-import { emitToRole } from '../sockets/socketHandler.js';
+import {
+  emitNotification,
+  emitProviderVerificationUpdated
+} from '../sockets/socketServer.js';
 import {
   generateAccessToken,
   generateRefreshToken,
@@ -53,12 +56,14 @@ function rejectForgedServerFields(payload) {
     payload?.role !== undefined ||
     payload?.isVerified !== undefined ||
     payload?.verificationStatus !== undefined ||
+    payload?.verificationStage !== undefined ||
     payload?.approvalStatus !== undefined ||
-    payload?.isEmailVerified !== undefined
+    payload?.isEmailVerified !== undefined ||
+    payload?.walletBalance !== undefined
   ) {
     throw createHttpError(
       403,
-      'Account role, approval status, and verification status cannot be assigned by the client.'
+      'Account role, wallet balance, approval status, and verification status cannot be assigned by the client.'
     );
   }
 }
@@ -121,7 +126,8 @@ export const authService = {
     }
 
     const hashedPassword = await bcrypt.hash(rawPassword, 10);
-    const otpCode = generateOtpCode();
+    const smtpEnabled = emailService.isConfigured();
+    const otpCode = smtpEnabled ? generateOtpCode() : null;
     const now = Date.now();
 
     const user = await UserModel.create({
@@ -132,30 +138,49 @@ export const authService = {
       role: 'Customer',
       city: city || '',
       area: area || '',
-      isEmailVerified: false,
-      emailVerificationCodeHash: hashToken(otpCode),
-      emailVerificationExpires: now + OTP_TTL_MS,
+      isEmailVerified: !smtpEnabled,
+      isVerified: !smtpEnabled,
+      emailVerificationCodeHash: otpCode ? hashToken(otpCode) : null,
+      emailVerificationExpires: otpCode ? now + OTP_TTL_MS : null,
       emailVerificationAttempts: 0,
-      emailVerificationLastSentAt: now
+      emailVerificationLastSentAt: otpCode ? now : null
     });
 
-    try {
-      await emailService.sendVerificationCodeEmail({
-        to: cleanEmail,
-        name: user.name,
-        code: otpCode,
-        role: 'Customer'
-      });
-    } catch (err) {
-      // Do not leave an orphaned unverified account if real SMTP delivery fails
-      await UserModel.deleteById(user.id);
-      throw err;
+    if (smtpEnabled) {
+      try {
+        await emailService.sendVerificationCodeEmail({
+          to: cleanEmail,
+          name: user.name,
+          code: otpCode,
+          role: 'Customer'
+        });
+      } catch (mailErr) {
+        if (typeof UserModel.deleteById === 'function') {
+          await UserModel.deleteById(user.id).catch(() => {});
+        }
+        throw mailErr;
+      }
+
+      return {
+        requiresEmailVerification: true,
+        email: cleanEmail,
+        user: sanitizeUser(user)
+      };
     }
 
-    return {
-      requiresEmailVerification: true,
+    const session = await this.login({
       email: cleanEmail,
-      user: sanitizeUser(user)
+      password: rawPassword,
+      rememberMe: true
+    });
+
+    return {
+      requiresEmailVerification: false,
+      email: cleanEmail,
+      user: session.user,
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken,
+      refreshMaxAgeMs: session.refreshMaxAgeMs
     };
   },
 
@@ -172,6 +197,7 @@ export const authService = {
       area,
       documentReference,
       shortDescription,
+      yearsExperience,
       password,
       confirmPassword
     } = payload || {};
@@ -227,7 +253,8 @@ export const authService = {
       : [];
 
     const hashedPassword = await bcrypt.hash(rawPassword, 10);
-    const otpCode = generateOtpCode();
+    const smtpEnabled = emailService.isConfigured();
+    const otpCode = smtpEnabled ? generateOtpCode() : null;
     const now = Date.now();
 
     // Role, Pending approval status, and unverified flags are strictly server-enforced
@@ -241,32 +268,60 @@ export const authService = {
       city,
       area,
       serviceCategory,
+      yearsExperience: String(yearsExperience || '').trim(),
       documentReference,
       verificationDocuments,
       shortDescription,
-      isEmailVerified: false,
-      emailVerificationCodeHash: hashToken(otpCode),
-      emailVerificationExpires: now + OTP_TTL_MS,
+      isEmailVerified: !smtpEnabled,
+      emailVerificationCodeHash: otpCode ? hashToken(otpCode) : null,
+      emailVerificationExpires: otpCode ? now + OTP_TTL_MS : null,
       emailVerificationAttempts: 0,
-      emailVerificationLastSentAt: now
+      emailVerificationLastSentAt: otpCode ? now : null
     });
 
-    try {
-      await emailService.sendVerificationCodeEmail({
-        to: cleanEmail,
-        name: user.name,
-        code: otpCode,
-        role: 'Provider'
-      });
-    } catch (err) {
-      await UserModel.deleteById(user.id);
-      throw err;
+    if (smtpEnabled) {
+      try {
+        await emailService.sendVerificationCodeEmail({
+          to: cleanEmail,
+          name: user.name,
+          code: otpCode,
+          role: 'Provider'
+        });
+      } catch (mailErr) {
+        if (typeof UserModel.deleteById === 'function') {
+          await UserModel.deleteById(user.id).catch(() => {});
+        }
+        throw mailErr;
+      }
+
+      return {
+        requiresEmailVerification: true,
+        email: cleanEmail,
+        user: sanitizeUser(user)
+      };
     }
 
-    return {
-      requiresEmailVerification: true,
+    await UserModel.appendVerificationHistory(user.id, {
+      status: 'PENDING',
+      actorId: user.id,
+      actorName: user.name,
+      actorRole: 'Provider',
+      note: 'Provider verification application submitted and queued for Admin review.'
+    });
+
+    const session = await this.login({
       email: cleanEmail,
-      user: sanitizeUser(user)
+      password: rawPassword,
+      rememberMe: true
+    });
+
+    return {
+      requiresEmailVerification: false,
+      email: cleanEmail,
+      user: session.user,
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken,
+      refreshMaxAgeMs: session.refreshMaxAgeMs
     };
   },
 
@@ -334,21 +389,26 @@ export const authService = {
     const updatedUser = await UserModel.updateById(user.id, updates);
 
     if (updatedUser.role === 'Provider') {
-      const sanitizedProvider = sanitizeUser(updatedUser);
+      await UserModel.appendVerificationHistory(updatedUser.id, {
+        status: 'PENDING',
+        actorId: updatedUser.id,
+        actorName: updatedUser.name,
+        actorRole: 'Provider',
+        note: 'Email verified; verification application queued for Admin review.'
+      });
+      const sanitizedProvider = sanitizeUser(await UserModel.findById(updatedUser.id));
       const admins = await UserModel.findAdmins();
       await Promise.all(
-        admins.map(async (admin) => {
-          await NotificationModel.create({
+        admins.map((admin) =>
+          NotificationModel.create({
             userId: admin.id,
             type: 'provider_applied',
             title: 'New Provider Application',
             message: `${sanitizedProvider.businessName || sanitizedProvider.name} (${sanitizedProvider.serviceCategory}) in ${sanitizedProvider.city} is awaiting verification.`
-          });
-        })
+          })
+        )
       );
-      emitToRole('Admin', 'admin:provider-applied', {
-        provider: sanitizedProvider
-      });
+      return issueSessionTokens(await UserModel.findById(updatedUser.id), false);
     }
 
     return issueSessionTokens(updatedUser, false);
@@ -401,7 +461,7 @@ export const authService = {
 
     return {
       sent: true,
-      message: 'A new 6-digit verification code has been sent to your email.'
+      message: 'A new 6-digit verification code has been sent to your email address.'
     };
   },
 
@@ -623,6 +683,27 @@ export const authService = {
       reviewedBy: adminId
     });
 
+    const withHistory = await UserModel.appendVerificationHistory(updated.id, {
+      status: isApprove ? 'VERIFIED' : 'REJECTED',
+      actorId: adminId,
+      actorName: adminName,
+      actorRole: 'Admin',
+      note: isApprove
+        ? 'Identity & business credentials verified by Sahulat Admin.'
+        : cleanReason
+    });
+
+    const providerNotification = await NotificationModel.create({
+      userId: updated.id,
+      type: isApprove ? 'provider_approved' : 'provider_rejected',
+      title: isApprove ? 'Provider Profile Verified' : 'Verification Application Update',
+      message: isApprove
+        ? `Congratulations! ${updated.businessName || updated.name} is now verified and can accept bookings.`
+        : `Your verification application was rejected: ${cleanReason}`
+    });
+    emitNotification(updated.id, providerNotification);
+    emitProviderVerificationUpdated(withHistory || updated);
+
     const frontendOrigin = resolveFrontendOrigin(originHint);
     if (isApprove) {
       await emailService.sendProviderApprovalEmail({
@@ -653,6 +734,105 @@ export const authService = {
         : `Rejected provider application: ${cleanReason}`
     });
 
+    return sanitizeUser(withHistory || updated);
+  },
+
+  async submitProviderVerification({ userId, payload, uploadedFiles = [] }) {
+    rejectForgedServerFields(payload);
+
+    const existing = await UserModel.findById(userId);
+    if (!existing || existing.role !== 'Provider') {
+      throw createHttpError(404, 'Provider account not found.');
+    }
+
+    const newDocs = Array.isArray(uploadedFiles)
+      ? uploadedFiles.map((file) => ({
+          filename: file.filename,
+          originalName: file.originalname,
+          mimeType: file.mimetype,
+          size: Number(file.size) || 0,
+          uploadedAt: new Date()
+        }))
+      : [];
+
+    const mergedDocs = [
+      ...(Array.isArray(existing.verificationDocuments) ? existing.verificationDocuments : []),
+      ...newDocs
+    ].slice(-8);
+
+    const updates = {
+      verificationDocuments: mergedDocs
+    };
+
+    if (payload?.businessName && String(payload.businessName).trim().length >= 2) {
+      updates.businessName = String(payload.businessName).trim();
+    }
+    if (payload?.serviceCategory && String(payload.serviceCategory).trim()) {
+      updates.serviceCategory = String(payload.serviceCategory).trim();
+    }
+    if (payload?.city && String(payload.city).trim()) {
+      updates.city = String(payload.city).trim();
+    }
+    if (payload?.area && String(payload.area).trim()) {
+      updates.area = String(payload.area).trim();
+    }
+    if (payload?.yearsExperience !== undefined) {
+      updates.yearsExperience = String(payload.yearsExperience).trim();
+    }
+    if (payload?.documentReference && String(payload.documentReference).trim().length >= 5) {
+      updates.documentReference = String(payload.documentReference).trim();
+    }
+    if (payload?.shortDescription && String(payload.shortDescription).trim().length >= 10) {
+      updates.shortDescription = String(payload.shortDescription).trim();
+    }
+
+    // If provider was Rejected or explicitly requests resubmission, move strictly to Pending (never self-verify!)
+    const wasRejected = existing.approvalStatus === 'Rejected';
+    if (wasRejected || existing.approvalStatus !== 'Approved') {
+      updates.approvalStatus = 'Pending';
+      updates.verificationStatus = 'Pending Verification';
+      updates.isVerified = false;
+      updates.rejectionReason = '';
+    }
+
+    await UserModel.updateById(existing.id, updates);
+
+    const updatedWithHistory = await UserModel.appendVerificationHistory(existing.id, {
+      status: existing.approvalStatus === 'Approved' ? 'VERIFIED' : 'PENDING',
+      actorId: existing.id,
+      actorName: existing.name,
+      actorRole: 'Provider',
+      note:
+        newDocs.length > 0
+          ? `${wasRejected ? 'Resubmitted' : 'Updated'} verification profile with ${newDocs.length} supporting document(s).`
+          : `${wasRejected ? 'Resubmitted' : 'Updated'} business verification details for Admin review.`
+    });
+
+    if (wasRejected || existing.approvalStatus !== 'Approved') {
+      const admins = await UserModel.findAdmins();
+      const label = updates.businessName || existing.businessName || existing.name;
+      await Promise.all(
+        admins.map((admin) =>
+          NotificationModel.create({
+            userId: admin.id,
+            type: 'provider_resubmitted',
+            title: wasRejected ? 'Provider Re-Application Submitted' : 'Provider Documents Updated',
+            message: `${label} submitted updated verification details${newDocs.length ? ` (${newDocs.length} document${newDocs.length === 1 ? '' : 's'})` : ''}.`
+          })
+        )
+      );
+    }
+
+    return sanitizeUser(updatedWithHistory);
+  },
+
+  async updateAvatar({ userId, filename }) {
+    const existing = await UserModel.findById(userId);
+    if (!existing) {
+      throw createHttpError(404, 'User account not found.');
+    }
+    const avatarUrl = `/api/auth/avatars/${encodeURIComponent(filename)}`;
+    const updated = await UserModel.updateById(existing.id, { avatarUrl });
     return sanitizeUser(updated);
   },
 
@@ -691,6 +871,12 @@ export const authService = {
       if (payload?.shortDescription !== undefined) {
         updates.shortDescription = String(payload.shortDescription).trim();
       }
+      if (payload?.yearsExperience !== undefined) {
+        updates.yearsExperience = String(payload.yearsExperience).trim();
+      }
+      if (payload?.serviceCategory !== undefined && String(payload.serviceCategory).trim()) {
+        updates.serviceCategory = String(payload.serviceCategory).trim();
+      }
       if (payload?.isAvailable !== undefined) {
         updates.isAvailable = Boolean(payload.isAvailable);
       }
@@ -702,6 +888,15 @@ export const authService = {
         updates.availabilityDays = payload.availabilityDays.filter((d) =>
           validDays.includes(String(d))
         );
+      }
+      if (Array.isArray(payload?.availabilitySlots)) {
+        const cleanedSlots = payload.availabilitySlots
+          .map((s) => String(s || '').trim())
+          .filter((s) => STANDARD_AVAILABILITY_SLOTS.includes(s));
+        if (cleanedSlots.length === 0) {
+          throw createHttpError(400, 'Please keep at least one active arrival window.');
+        }
+        updates.availabilitySlots = [...new Set(cleanedSlots)];
       }
     }
 

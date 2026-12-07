@@ -109,7 +109,7 @@ export const Navbar = ({
                 <path d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3zm0 2.84L18 11.2V18h-2v-6H8v6H6v-6.8l6-5.36z" />
               </svg>
             </span>
-            <span className="font-extrabold text-xl tracking-tight text-stone-900">Fixora</span>
+            <span className="font-extrabold text-xl tracking-tight text-stone-900">Sahulat</span>
           </a>
 
           {/* Zone 2: Single-line Page Navigation Links */}
@@ -201,7 +201,7 @@ export const Navbar = ({
               onClick={(e) => handleLinkClick(e, '/about')}
               className={linkClass('/about')}
             >
-              Why Fixora
+              Why Sahulat
             </a>
             <a
               href="/reviews"
@@ -310,7 +310,7 @@ export const Navbar = ({
                 currentPath === '/about' ? 'bg-stone-100 font-semibold text-stone-900' : 'font-medium text-stone-700 hover:bg-stone-50'
               }`}
             >
-              Why Fixora
+              Why Sahulat
             </a>
             <a
               href="/reviews"

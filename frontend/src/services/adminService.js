@@ -163,10 +163,11 @@ export const adminService = {
     return data;
   },
 
-  async listTransactions({ search = '', status = '', startDate = '', endDate = '', page = 1, limit = 20 } = {}) {
+  async listTransactions({ search = '', status = '', type = '', startDate = '', endDate = '', page = 1, limit = 20 } = {}) {
     const params = { page, limit };
     if (search) params.search = search;
     if (status && status !== 'All') params.status = status;
+    if (type && type !== 'All') params.type = type;
     if (startDate) params.startDate = startDate;
     if (endDate) params.endDate = endDate;
     const { data } = await api.get('/api/admin/transactions', { params });

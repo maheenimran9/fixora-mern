@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { io } from 'socket.io-client';
 import {
   CheckCircle2,
   Clock,
@@ -22,31 +21,29 @@ const LIFECYCLE_STEPS = [
   { key: 'Completed', label: 'Completed', desc: 'Job completed safely' }
 ];
 
-function resolveSocketBase() {
-  const configured = (import.meta.env.VITE_SOCKET_URL || '').trim();
-  if (configured) return configured.replace(/\/+$/, '');
-  if (typeof window !== 'undefined') return window.location.origin;
-  return '';
-}
-
 export const PublicTrackingPage = ({ token, onNavigate }) => {
   const [tracking, setTracking] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorState, setErrorState] = useState({ status: 0, message: '' });
 
-  const fetchTracking = useCallback(async () => {
+  const fetchTracking = useCallback(async ({ silent = false } = {}) => {
     if (!token) {
       setErrorState({ status: 404, message: 'Invalid tracking link.' });
       setIsLoading(false);
       return;
     }
-    setIsLoading(true);
+    if (silent) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
     setErrorState({ status: 0, message: '' });
     try {
       const payload = await bookingService.getPublicTracking(token);
       setTracking(payload);
     } catch (err) {
-      const status = err.response?.status || 404;
+      const status = err.status || err.response?.status || 404;
       setErrorState({
         status,
         message:
@@ -57,43 +54,13 @@ export const PublicTrackingPage = ({ token, onNavigate }) => {
       });
     } finally {
       setIsLoading(false);
+      setIsRefreshing(false);
     }
   }, [token]);
 
   useEffect(() => {
     fetchTracking();
   }, [fetchTracking]);
-
-  // Subscribe to read-only live updates on /public-track namespace
-  useEffect(() => {
-    if (!token) return undefined;
-    const base = resolveSocketBase();
-    const publicSocket = io(`${base}/public-track`, {
-      transports: ['websocket', 'polling'],
-      reconnection: true,
-      reconnectionAttempts: 5
-    });
-
-    const subscribe = () => {
-      publicSocket.emit('track:subscribe', { token });
-    };
-
-    publicSocket.on('connect', subscribe);
-    publicSocket.on('track:updated', (payload) => {
-      if (payload?.trackingId) {
-        setTracking(payload);
-      }
-    });
-
-    if (publicSocket.connected) {
-      subscribe();
-    }
-
-    return () => {
-      publicSocket.removeAllListeners();
-      publicSocket.disconnect();
-    };
-  }, [token]);
 
   const currentStepIndex = LIFECYCLE_STEPS.findIndex(
     (s) => s.key === tracking?.status
@@ -217,11 +184,12 @@ export const PublicTrackingPage = ({ token, onNavigate }) => {
                   </span>
                   <button
                     type="button"
-                    onClick={fetchTracking}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+                    onClick={() => fetchTracking({ silent: true })}
+                    disabled={isRefreshing}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-900 cursor-pointer disabled:opacity-60"
                   >
-                    <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                    <span>Refresh status</span>
+                    <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>{isRefreshing ? 'Refreshing...' : 'Refresh status'}</span>
                   </button>
                 </div>
               </div>

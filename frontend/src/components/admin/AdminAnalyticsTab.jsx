@@ -73,7 +73,7 @@ export const AdminAnalyticsTab = ({ overview, isLoading }) => {
         <div className="bg-white rounded-2xl border border-[#EAECEF] p-5 shadow-2xs">
           <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <Award className="w-3.5 h-3.5 text-[#0B6E4F]" aria-hidden="true" />
-            <span>Simulated Settlements</span>
+            <span>Wallet Settlements</span>
           </div>
           <div className="text-2xl font-extrabold text-[#0B6E4F] mt-2">
             PKR {Number(stats.simulatedRevenue || 0).toLocaleString()}

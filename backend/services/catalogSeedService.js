@@ -114,15 +114,15 @@ const DEFAULT_SERVICES = [
     title: 'Home Tutor',
     categorySlug: 'home-tutor',
     duration: '1–2 hrs',
-    price: 2000,
-    description: 'Patient 1-on-1 home tutors for school subjects, Matric/FSc, and O/A levels.'
+    price: 3000,
+    description: 'Patient 1-on-1 home tutors for Math, Quran, Coding, and O/A levels.'
   },
   {
     slug: 'doctor-appointment',
     title: 'Doctor Appointment',
     categorySlug: 'doctor-appointment',
     duration: '45–60 mins',
-    price: 3500,
+    price: 1500,
     description: 'PMDC-licensed family physicians for unhurried residential home checkups.'
   }
 ];
@@ -176,4 +176,15 @@ export async function seedDefaultCatalogIfEmpty() {
   })();
 
   return seedPromise;
+}
+
+export async function ensureDefaultCatalog() {
+  const result = await seedDefaultCatalogIfEmpty();
+  const categories = await ServiceCategoryModel.findAll({ includeInactive: true });
+  const services = await ServiceModel.findAll({ includeInactive: true });
+  return {
+    ...result,
+    categoriesCount: categories.length,
+    servicesCount: services.length
+  };
 }

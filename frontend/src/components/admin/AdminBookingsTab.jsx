@@ -376,7 +376,7 @@ export const AdminBookingsTab = ({ onDataChanged, onNavigate }) => {
                   </strong>
                 </div>
                 <div>
-                  <span className="text-stone-500">Simulated Estimate:</span>{' '}
+                  <span className="text-stone-500">Service Fee:</span>{' '}
                   <strong className="text-emerald-800 tabular-nums">
                     PKR {Number(detailData.booking.estimatedPrice || 0).toLocaleString()}
                   </strong>
@@ -395,7 +395,7 @@ export const AdminBookingsTab = ({ onDataChanged, onNavigate }) => {
               {detailData.transaction && (
                 <div className="p-4 rounded-lg bg-emerald-50/60 border border-emerald-200 space-y-1 tabular-nums">
                   <div className="font-bold text-emerald-950">
-                    Simulated Wallet Settlement Receipt ({detailData.transaction.receiptNumber})
+                    Sahulat Wallet Settlement Receipt ({detailData.transaction.receiptNumber})
                   </div>
                   <div className="text-emerald-900">
                     Transaction {detailData.transaction.transactionId} · Gross PKR{' '}

@@ -188,16 +188,18 @@ export const QrReceiptModal = ({
             </div>
           ) : booking && receipt ? (
             <div className="print-receipt-area bg-white rounded-2xl border border-[#EAECEF] overflow-hidden shadow-xs">
-              {/* Branded Sahulat Emerald Strip */}
-              <div className="bg-[#0B6E4F] px-5 py-4 text-white flex items-center justify-between gap-3">
+              {/* Branded Sahulat Forest Green Strip */}
+              <div className="skillsphere-hero-card px-5 py-4 text-white flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center font-extrabold text-base">
+                  <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center font-extrabold text-base font-heading">
                     S
                   </div>
                   <div>
-                    <div className="text-sm font-extrabold tracking-tight leading-none">Sahulat</div>
+                    <div className="text-sm font-extrabold tracking-tight leading-none font-heading">
+                      Sahulat
+                    </div>
                     <div className="text-[11px] text-emerald-100 mt-1">
-                      Official Booking Receipt
+                      Official Booking Parchi &amp; QR Receipt
                     </div>
                   </div>
                 </div>
@@ -248,13 +250,37 @@ export const QrReceiptModal = ({
                     <div className="text-[11px] text-slate-500 mt-0.5">Verified Sahulat Partner</div>
                   </div>
 
-                  <div className="sm:col-span-2 p-3 rounded-xl bg-[#F6F7F9] border border-[#EAECEF] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-slate-500">
-                      <Calendar className="w-3.5 h-3.5 text-[#0B6E4F]" aria-hidden="true" />
+                  <div className="p-3 rounded-xl bg-[#f4f6f5] border border-[#e6eae8]">
+                    <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-[#185c37]" aria-hidden="true" />
                       <span>Scheduled Window</span>
                     </div>
-                    <div className="font-bold text-slate-900 tabular-nums">
+                    <div className="font-bold text-slate-900 mt-1 tabular-nums">
                       {booking.scheduledDate} · {booking.scheduledTime}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[#f4f6f5] border border-[#e6eae8]">
+                    <div className="text-[11px] text-slate-500">
+                      Amount &amp; Wallet Payment
+                    </div>
+                    <div className="font-bold text-slate-900 mt-1 tabular-nums">
+                      Rs. {Number(booking.estimatedPrice || 0).toLocaleString()}
+                    </div>
+                    <div
+                      className={`text-[11px] font-semibold mt-0.5 ${
+                        booking.paymentStatus === 'Paid'
+                          ? 'text-[#185c37]'
+                          : booking.paymentStatus === 'Refunded'
+                            ? 'text-sky-700'
+                            : 'text-amber-700'
+                      }`}
+                    >
+                      {booking.paymentStatus === 'Paid'
+                        ? 'Paid · Sahulat Wallet'
+                        : booking.paymentStatus === 'Refunded'
+                          ? 'Refunded to Sahulat Wallet'
+                          : 'Payment Pending'}
                     </div>
                   </div>
                 </div>
@@ -281,11 +307,11 @@ export const QrReceiptModal = ({
                         />
                       </div>
                     )}
-                    <p className="text-xs font-bold text-[#0B6E4F] mt-3">
-                      Scan to track your booking.
+                    <p className="text-xs font-bold text-[#185c37] mt-3">
+                      Scan to track your booking
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5 max-w-xs">
-                      Real-time status updates without exposing personal contact details or home address.
+                      Opens the public tracking page without exposing personal phone numbers, email, address, or wallet balance.
                     </p>
                   </div>
                 )}

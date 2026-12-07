@@ -1,19 +1,55 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
-const ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN || '15m';
+const IS_SERVERLESS_RUNTIME = Boolean(process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME);
+// Frontend and backend are on different *.vercel.app hosts, so browsers may drop the refresh
+// cookie. A longer access token keeps demo sessions alive there; override with JWT_ACCESS_EXPIRES_IN.
+const ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN || (IS_SERVERLESS_RUNTIME ? '12h' : '15m');
 const REFRESH_EXPIRES_DAYS_DEFAULT = 7;
 const REFRESH_EXPIRES_DAYS_REMEMBER = 30;
 
-const runtimeAccessSecret = crypto.randomBytes(32).toString('hex');
-const runtimeRefreshSecret = crypto.randomBytes(32).toString('hex');
+let warnedMissingAccessSecret = false;
+let warnedMissingRefreshSecret = false;
+
+function deriveStableFallbackSecret(purpose) {
+  const seed =
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.VERCEL_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    process.env.MONGODB_URI ||
+    process.cwd();
+  return crypto
+    .createHash('sha256')
+    .update(`sahulat:${purpose}:${seed}`)
+    .digest('hex');
+}
 
 function getAccessSecret() {
-  return process.env.JWT_ACCESS_SECRET?.trim() || runtimeAccessSecret;
+  const configured =
+    process.env.JWT_ACCESS_SECRET?.trim() || process.env.JWT_SECRET?.trim();
+  if (configured) return configured;
+
+  if (!warnedMissingAccessSecret) {
+    warnedMissingAccessSecret = true;
+    console.warn(
+      'Warning: JWT_SECRET / JWT_ACCESS_SECRET is not set. Using deterministic fallback secret; set strong secrets in production.'
+    );
+  }
+  return deriveStableFallbackSecret('access');
 }
 
 function getRefreshSecret() {
-  return process.env.JWT_REFRESH_SECRET?.trim() || runtimeRefreshSecret;
+  const configured =
+    process.env.JWT_REFRESH_SECRET?.trim() || process.env.JWT_SECRET?.trim();
+  if (configured) return configured;
+
+  if (!warnedMissingRefreshSecret) {
+    warnedMissingRefreshSecret = true;
+    console.warn(
+      'Warning: JWT_REFRESH_SECRET / JWT_SECRET is not set. Using deterministic fallback secret; set strong secrets in production.'
+    );
+  }
+  return deriveStableFallbackSecret('refresh');
 }
 
 export function generateAccessToken(user) {

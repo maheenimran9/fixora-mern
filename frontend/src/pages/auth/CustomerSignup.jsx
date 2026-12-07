@@ -76,9 +76,12 @@ export const CustomerSignup = ({ onNavigate }) => {
         confirmPassword: form.confirmPassword,
         termsAccepted: form.termsAccepted
       });
-      onNavigate(
-        `/verify-email?email=${encodeURIComponent(result.email || form.email.trim())}&role=Customer`
-      );
+      const targetEmail = result.email || form.email.trim();
+      if (result?.requiresEmailVerification === false && result?.accessToken) {
+        onNavigate('/customer/dashboard', { replace: true });
+      } else {
+        onNavigate(`/verify-email?email=${encodeURIComponent(targetEmail)}&role=Customer`);
+      }
     } catch (err) {
       setServerError(err.message || 'Unable to create customer account.');
     } finally {
@@ -88,28 +91,26 @@ export const CustomerSignup = ({ onNavigate }) => {
 
   return (
     <AuthLayout
-      sectionLabel="Customer Registration"
-      heading="Create your Customer account"
-      subheading="Find verified neighborhood providers, schedule visits with transparent pricing, and manage your bookings."
-      maxWidthClass="max-w-xl"
+      heading="Customer Sign Up"
+      maxWidth="max-w-xl"
       onNavigate={onNavigate}
     >
       {/* Account Type Switcher */}
-      <div className="grid grid-cols-2 p-1 bg-stone-100 rounded-xl border border-stone-200/80 mb-6">
+      <div className="grid grid-cols-2 p-1 bg-stone-100 rounded-xl border border-stone-200/80 mb-5">
         <button
           type="button"
           id="switch-customer-signup"
-          className="py-2 px-3 rounded-lg text-xs font-bold bg-white text-stone-900 shadow-2xs cursor-pointer"
+          className="py-2 px-3 rounded-lg text-xs font-bold bg-white text-stone-900 shadow-2xs cursor-pointer whitespace-nowrap"
         >
-          Customer Registration
+          Customer
         </button>
         <button
           type="button"
           id="switch-provider-signup"
           onClick={() => onNavigate('/signup/provider')}
-          className="py-2 px-3 rounded-lg text-xs font-semibold text-stone-600 hover:text-stone-900 cursor-pointer"
+          className="py-2 px-3 rounded-lg text-xs font-semibold text-stone-600 hover:text-stone-900 cursor-pointer whitespace-nowrap transition-colors"
         >
-          Provider Registration
+          Service Provider
         </button>
       </div>
 
@@ -181,17 +182,15 @@ export const CustomerSignup = ({ onNavigate }) => {
             value={form.city}
             onChange={(e) => setForm({ ...form, city: e.target.value })}
             placeholder="Lahore"
-            rightHint={<span className="text-[11px] text-stone-400">Optional</span>}
           />
 
           <AuthInput
             id="customer-area"
-            label="Area / Neighborhood"
+            label="Area"
             icon={MapPin}
             value={form.area}
             onChange={(e) => setForm({ ...form, area: e.target.value })}
             placeholder="DHA Phase 5"
-            rightHint={<span className="text-[11px] text-stone-400">Optional</span>}
           />
         </div>
 
@@ -205,7 +204,7 @@ export const CustomerSignup = ({ onNavigate }) => {
               setForm({ ...form, password: e.target.value });
               if (errors.password) setErrors({ ...errors, password: '' });
             }}
-            placeholder="Minimum 8 chars"
+            placeholder="Minimum 8 characters"
             autoComplete="new-password"
             showPasswordToggle
             passwordVisible={showPassword}
@@ -234,7 +233,7 @@ export const CustomerSignup = ({ onNavigate }) => {
         </div>
 
         <div className="pt-1">
-          <label className="inline-flex items-start gap-2.5 cursor-pointer select-none">
+          <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
             <input
               id="customer-terms"
               type="checkbox"
@@ -243,14 +242,14 @@ export const CustomerSignup = ({ onNavigate }) => {
                 setForm({ ...form, termsAccepted: e.target.checked });
                 if (errors.termsAccepted) setErrors({ ...errors, termsAccepted: '' });
               }}
-              className="w-4 h-4 mt-0.5 rounded border-stone-300 text-stone-900 focus:ring-stone-900 cursor-pointer"
+              className="w-4 h-4 rounded border-stone-300 text-emerald-800 focus:ring-emerald-800 cursor-pointer"
             />
-            <span className="text-xs text-stone-600 leading-relaxed">
-              I agree to the <strong className="text-stone-900">Terms &amp; Conditions</strong> and Sahulat homeowner service guidelines.
+            <span className="text-xs text-stone-600">
+              I agree to the <strong className="text-stone-900">Terms &amp; Conditions</strong>
             </span>
           </label>
           {errors.termsAccepted && (
-            <p className="mt-1 text-xs font-medium text-rose-600" role="alert">
+            <p className="mt-1.5 text-xs font-medium text-rose-600" role="alert">
               {errors.termsAccepted}
             </p>
           )}
@@ -260,22 +259,22 @@ export const CustomerSignup = ({ onNavigate }) => {
           type="submit"
           id="btn-customer-signup-submit"
           disabled={isSubmitting}
-          className="primary-action w-full bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-semibold py-3 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer mt-2"
+          className="primary-action w-full bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white font-bold py-3 px-6 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
         >
-          <span>{isSubmitting ? 'Sending verification code...' : 'Create Customer Account'}</span>
+          <span>{isSubmitting ? 'Creating account...' : 'Create Account'}</span>
           <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </form>
 
-      <div className="mt-6 pt-5 border-t border-stone-200 text-center">
-        <p className="text-sm text-stone-600">
+      <div className="mt-6 pt-4 border-t border-stone-200/80 text-center">
+        <p className="text-xs sm:text-sm text-stone-600">
           Already have an account?{' '}
           <button
             type="button"
             onClick={() => onNavigate('/login')}
             className="font-bold text-stone-900 hover:text-emerald-800 underline underline-offset-4 cursor-pointer"
           >
-            Login
+            Sign in
           </button>
         </p>
       </div>

@@ -125,54 +125,67 @@ export const qrService = {
     const providerLabel =
       booking.providerBusinessName || booking.providerName || 'Verified Sahulat Partner';
 
-    return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="680" height="860" viewBox="0 0 680 860" role="img" aria-label="Sahulat Booking Receipt ${escapeXml(booking.trackingId)}">
-  <rect width="680" height="860" fill="#F6F7F9"/>
-  <rect x="32" y="28" width="616" height="804" rx="20" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+    const amountFormatted = `Rs. ${Number(booking.estimatedPrice || 0).toLocaleString()}`;
+    const paymentLabel =
+      booking.paymentStatus === 'Paid'
+        ? 'Paid via Sahulat Wallet'
+        : booking.paymentStatus === 'Refunded'
+          ? 'Refunded to Wallet'
+          : 'Payment Pending';
 
-  <!-- Emerald Brand Header -->
-  <path d="M32 48 C32 36.954 40.954 28 52 28 L628 28 C639.046 28 648 36.954 648 48 L648 134 L32 134 Z" fill="#0B6E4F"/>
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="900" viewBox="0 0 680 900" role="img" aria-label="Sahulat Booking Receipt ${escapeXml(booking.trackingId)}">
+  <rect width="680" height="900" fill="#F4F6F5"/>
+  <rect x="32" y="28" width="616" height="844" rx="20" fill="#FFFFFF" stroke="#E2E8E5" stroke-width="1.5"/>
+
+  <!-- Forest Green Brand Header -->
+  <path d="M32 48 C32 36.954 40.954 28 52 28 L628 28 C639.046 28 648 36.954 648 48 L648 134 L32 134 Z" fill="#185C37"/>
   <rect x="64" y="54" width="46" height="46" rx="12" fill="#FFFFFF" fill-opacity="0.16"/>
   <path d="M87 65 L73 77 L77 77 L77 89 L84 89 L84 81 L90 81 L90 89 L97 89 L97 77 L101 77 Z" fill="#FFFFFF"/>
   <text x="126" y="76" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="24" font-weight="800" fill="#FFFFFF">Sahulat</text>
-  <text x="126" y="97" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="12" font-weight="500" fill="#D1FAE5">Official Booking Verification Receipt</text>
+  <text x="126" y="97" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="500" fill="#D1FAE5">Official Booking Parchi &amp; QR Receipt</text>
 
   <rect x="470" y="58" width="146" height="36" rx="10" fill="#FFFFFF" fill-opacity="0.15"/>
   <text x="543" y="81" text-anchor="middle" font-family="monospace" font-size="13" font-weight="700" fill="#FFFFFF">${escapeXml(receipt.receiptNumber)}</text>
 
   <!-- Tracking ID & Status Strip -->
-  <text x="64" y="182" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748B">BOOKING TRACKING ID</text>
+  <text x="64" y="182" font-family="Inter, Arial, sans-serif" font-size="11" font-weight="700" fill="#64748B">BOOKING TRACKING NUMBER</text>
   <text x="64" y="214" font-family="monospace" font-size="28" font-weight="800" fill="#0F172A">${escapeXml(booking.trackingId)}</text>
 
   <rect x="466" y="176" width="150" height="34" rx="8" fill="#EBF7F0" stroke="#B7E4CC"/>
-  <text x="541" y="198" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="13" font-weight="700" fill="#0B6E4F">${escapeXml(booking.status)}</text>
+  <text x="541" y="198" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#185C37">${escapeXml(booking.status)}</text>
 
-  <line x1="64" y1="242" x2="616" y2="242" stroke="#EAECEF" stroke-width="1.5"/>
+  <line x1="64" y1="242" x2="616" y2="242" stroke="#E6EAE8" stroke-width="1.5"/>
 
   <!-- Structured Booking Details -->
-  <text x="64" y="278" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748B">Service</text>
-  <text x="64" y="302" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="17" font-weight="700" fill="#0F172A">${escapeXml(booking.serviceTitle)}</text>
+  <text x="64" y="276" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748B">Service</text>
+  <text x="64" y="300" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="17" font-weight="700" fill="#0F172A">${escapeXml(booking.serviceTitle)}</text>
 
-  <text x="370" y="278" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748B">Category</text>
-  <text x="370" y="302" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="15" font-weight="600" fill="#334155">${escapeXml(booking.serviceCategory)}</text>
+  <text x="370" y="276" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748B">Category</text>
+  <text x="370" y="300" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="600" fill="#334155">${escapeXml(booking.serviceCategory)}</text>
 
-  <text x="64" y="352" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748B">Provider Business</text>
-  <text x="64" y="376" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="16" font-weight="700" fill="#0F172A">${escapeXml(providerLabel)}</text>
+  <text x="64" y="346" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748B">Provider Business</text>
+  <text x="64" y="370" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="16" font-weight="700" fill="#0F172A">${escapeXml(providerLabel)}</text>
 
-  <text x="370" y="352" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748B">Scheduled Date &amp; Time</text>
-  <text x="370" y="376" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="14" font-weight="600" fill="#334155">${escapeXml(bookingDateFormatted)}</text>
+  <text x="370" y="346" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748B">Scheduled Date &amp; Time</text>
+  <text x="370" y="370" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#334155">${escapeXml(bookingDateFormatted)}</text>
 
-  <line x1="64" y1="412" x2="616" y2="412" stroke="#EAECEF" stroke-dasharray="5 5" stroke-width="1.5"/>
+  <rect x="64" y="396" width="552" height="54" rx="12" fill="#F4F6F5" stroke="#E2E8E5"/>
+  <text x="86" y="420" font-family="Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#64748B">SERVICE FEE (SAHULAT WALLET)</text>
+  <text x="86" y="439" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#185C37">${escapeXml(paymentLabel)}</text>
+  <text x="594" y="431" text-anchor="end" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="20" font-weight="800" fill="#0F172A">${escapeXml(amountFormatted)}</text>
+
+  <line x1="64" y1="472" x2="616" y2="472" stroke="#E6EAE8" stroke-dasharray="5 5" stroke-width="1.5"/>
 
   <!-- QR Verification Container -->
-  <rect x="200" y="446" width="280" height="280" rx="18" fill="#FFFFFF" stroke="#D1E7DC" stroke-width="2"/>
-  <svg x="224" y="470" width="232" height="232" viewBox="${escapeXml(qrViewBox)}">
+  <rect x="200" y="500" width="280" height="270" rx="18" fill="#FFFFFF" stroke="#CBEAD8" stroke-width="2"/>
+  <svg x="224" y="518" width="232" height="232" viewBox="${escapeXml(qrViewBox)}">
     ${innerQr}
   </svg>
 
-  <text x="340" y="758" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="16" font-weight="700" fill="#0B6E4F">Scan to track your booking.</text>
-  <text x="340" y="782" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="12" font-weight="500" fill="#64748B">Live status verification powered by Sahulat</text>
-  <text x="340" y="808" text-anchor="middle" font-family="monospace" font-size="11" fill="#94A3B8">Generated ${escapeXml(new Date(receipt.generatedAt).toISOString().slice(0, 10))}</text>
+  <text x="340" y="802" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="16" font-weight="700" fill="#185C37">Scan to track your booking</text>
+  <text x="340" y="824" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="500" fill="#64748B">Privacy-safe public status verification powered by Sahulat</text>
+  <text x="340" y="848" text-anchor="middle" font-family="monospace" font-size="11" fill="#94A3B8">Generated ${escapeXml(new Date(receipt.generatedAt).toISOString().slice(0, 10))}</text>
 </svg>`;
   }
 };

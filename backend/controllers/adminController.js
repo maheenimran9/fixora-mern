@@ -2,7 +2,6 @@ import { adminService } from '../services/adminService.js';
 import { authService } from '../services/authService.js';
 import { bookingService } from '../services/bookingService.js';
 import { NotificationModel } from '../models/Notification.js';
-import { emitToUser } from '../sockets/socketHandler.js';
 
 function extractRequestOrigin(req) {
   const origin = req.headers.origin;
@@ -87,13 +86,9 @@ export const adminController = {
         decision: 'Approved',
         originHint: extractRequestOrigin(req)
       });
-      emitToUser(updated.id, 'provider:status-updated', {
-        approvalStatus: 'Approved',
-        user: updated
-      });
       return res.status(200).json({
         success: true,
-        message: `${updated.name} has been approved and notified via email.`,
+        message: `${updated.businessName || updated.name} has been approved and verified.`,
         provider: updated
       });
     } catch (err) {
@@ -111,14 +106,9 @@ export const adminController = {
         reason: req.body?.reason,
         originHint: extractRequestOrigin(req)
       });
-      emitToUser(updated.id, 'provider:status-updated', {
-        approvalStatus: 'Rejected',
-        rejectionReason: updated.rejectionReason,
-        user: updated
-      });
       return res.status(200).json({
         success: true,
-        message: `Application for ${updated.name} was rejected and the applicant has been notified.`,
+        message: `Application for ${updated.businessName || updated.name} was rejected.`,
         provider: updated
       });
     } catch (err) {
@@ -397,6 +387,7 @@ export const adminController = {
       const data = await adminService.listTransactions({
         search: req.query?.search,
         status: req.query?.status,
+        type: req.query?.type,
         startDate: req.query?.startDate,
         endDate: req.query?.endDate,
         page: req.query?.page,

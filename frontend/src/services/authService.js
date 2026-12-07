@@ -9,13 +9,40 @@ import {
 export { getAccessToken, setAccessToken, clearAccessToken, refreshSession };
 
 export const authService = {
+  async getAdminBootstrapStatus() {
+    const { data } = await api.get('/api/auth/admin-bootstrap-status');
+    return data;
+  },
+
+  async bootstrapAdmin(payload) {
+    const { data } = await api.post('/api/auth/admin-bootstrap', payload);
+    if (data?.accessToken) {
+      setAccessToken(data.accessToken);
+    }
+    return data;
+  },
+
+  async registerAdminWithInvite(payload) {
+    const { data } = await api.post('/api/auth/register/admin', payload);
+    if (data?.accessToken) {
+      setAccessToken(data.accessToken);
+    }
+    return data;
+  },
+
   async registerCustomer(payload) {
     const { data } = await api.post('/api/auth/register/customer', payload);
+    if (data?.accessToken) {
+      setAccessToken(data.accessToken);
+    }
     return data;
   },
 
   async registerProvider(payloadOrFormData) {
     const { data } = await api.post('/api/auth/register/provider', payloadOrFormData);
+    if (data?.accessToken) {
+      setAccessToken(data.accessToken);
+    }
     return data;
   },
 
@@ -65,6 +92,18 @@ export const authService = {
 
   async getProviderStatus() {
     const { data } = await api.get('/api/auth/provider-status');
+    return data;
+  },
+
+  async submitProviderVerification(formData) {
+    const { data } = await api.post('/api/auth/provider/verification', formData);
+    return data;
+  },
+
+  async uploadAvatar(file) {
+    const formData = new FormData();
+    formData.append('avatar', file);
+    const { data } = await api.post('/api/auth/avatar', formData);
     return data;
   },
 

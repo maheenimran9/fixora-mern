@@ -61,7 +61,8 @@ export const AppRoutes = ({
   onNavigate,
   onOpenBooking,
   selectedCategoryFilter,
-  onSelectCategory
+  onSelectCategory,
+  customerRefreshKey = 0
 }) => {
   const trackToken = extractTrackToken(currentPath);
   if (trackToken) {
@@ -109,7 +110,11 @@ export const AppRoutes = ({
     case '/customer/dashboard':
       return (
         <ProtectedRoute allowedRoles={['Customer']} onNavigate={onNavigate}>
-          <CustomerDashboard onNavigate={onNavigate} onOpenBooking={onOpenBooking} />
+          <CustomerDashboard
+            onNavigate={onNavigate}
+            onOpenBooking={onOpenBooking}
+            refreshTrigger={customerRefreshKey}
+          />
         </ProtectedRoute>
       );
     case '/provider/pending':
